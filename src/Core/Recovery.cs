@@ -81,6 +81,13 @@ sealed class RecoveryEngine {
     public readonly List<string> Completed=new List<string>();
     public string Key(Entry e)=>keys[e];
     public readonly Dictionary<Entry,string> Copies=new Dictionary<Entry,string>();
+    readonly Dictionary<Entry,Tuple<long,string>> checkedCopies=new Dictionary<Entry,Tuple<long,string>>();
+    readonly byte[] verifyBuffer=new byte[1048576];
+    public string KnownHash(Entry e,FileStream locked){
+        if(checkedCopies.TryGetValue(e,out var old)&&locked.Length==e.Size&&
+           Copies[e]==locked.Name&&File.GetLastWriteTimeUtc(locked.Name).Ticks==old.Item1)return old.Item2;
+        return null;
+    }
     public readonly Dictionary<Entry,string> Failures=new Dictionary<Entry,string>();
     readonly Dictionary<Entry,string> directories=new Dictionary<Entry,string>();
     readonly Dictionary<Entry,Entry> parents=new Dictionary<Entry,Entry>();
@@ -97,9 +104,9 @@ sealed class RecoveryEngine {
             }
         }
     }
-    public static string Digest(string path,CancellationToken token) {
+    public static string Digest(string path,CancellationToken token,byte[] buffer=null) {
         using(var h=SHA256.Create())using(var f=File.OpenRead(path)){
-            var b=new byte[1048576];int k;
+            var b=buffer??new byte[1048576];int k;
             while((k=f.Read(b,0,b.Length))>0){token.ThrowIfCancellationRequested();h.TransformBlock(b,0,k,null,0);}
             h.TransformFinalBlock(b,0,0);return Blocks.Hex(h.Hash);
         }
@@ -140,7 +147,7 @@ sealed class RecoveryEngine {
         Folder=Guard.Child(dir,"Rescue-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,8));
         Directory.CreateDirectory(Folder);
         using(report=new StreamWriter(new FileStream(Path.Combine(Folder,"Recovery.tsv"),FileMode.CreateNew,FileAccess.Write,FileShare.Read),new UTF8Encoding(true))){
-            report.AutoFlush=true;
+            report.AutoFlush=false;
             report.WriteLine("DiskRescue-v1\t"+fs.Identity);
             report.WriteLine("ID\tStatus\tBytes\tSHA256\tTarget\tOriginal\tDetails");
             foreach(var e in entries){
@@ -148,7 +155,9 @@ sealed class RecoveryEngine {
                 Tuple<string,string> old;
                 if(saved.TryGetValue(keys[e],out old))Log(e,"PRIOR",old.Item1,old.Item2,"Pending verification");
             }
+            report.Flush();
             foreach(var e in entries){
+                if((stats.Good+stats.Skipped)%32==0)report.Flush();
                 cancel.ThrowIfCancellationRequested();stats.Current=e.PathInSource;
                 if(e.Directory){
                     try{var d=DirectoryFor(e);Log(e,e.Suspect?"WARN":"DIR",d,"",e.Issue);if(e.Suspect)stats.Failed++;}
@@ -171,11 +180,12 @@ sealed class RecoveryEngine {
                     path=Guard.Unique(Guard.Child(parent,e.Name));Guard.CheckLinks(parent);
                     if(!Guard.Room(dir,e.Size+65536,Reserve))throw new NoSpace();
                     string hash=Export(e,path+".partial");
-                    string verify=Digest(path+".partial",cancel);
+                    string verify=Digest(path+".partial",cancel,verifyBuffer);
                     if(hash!=verify)throw new InvalidDataException("SHA256 mismatch");
                     File.Move(path+".partial",path);
                     if(e.Time!=default(DateTime))try{File.SetLastWriteTime(path,e.Time);}catch(Exception){}
                     Copies[e]=path;Completed.Add(path);stats.Good++;
+                    checkedCopies[e]=Tuple.Create(File.GetLastWriteTimeUtc(path).Ticks,hash);
                     Log(e,"OK",path,hash,e.Issue+(e.Deleted?" Deleted candidate":""));
                 }catch(Exception x)when(x is IOException||x is InvalidDataException||x is OperationCanceledException||x is UnauthorizedAccessException){
                     string part=path!=""&&File.Exists(path+".partial")?path+".partial":"";
@@ -187,18 +197,37 @@ sealed class RecoveryEngine {
             }
         }
     }
+    IEnumerable<Tuple<long,int>> Runs(Entry e){
+        long start=-1;int bytes=0;
+        foreach(var c in fs.Chain(e)){
+            long pos=fs.Offset(c);
+            if(bytes>0&&(start+bytes!=pos||bytes+fs.Unit>4194304)){
+                yield return Tuple.Create(start,bytes);bytes=0;
+            }
+            if(bytes==0)start=pos;
+            bytes+=fs.Unit;
+            if(bytes>=4194304){yield return Tuple.Create(start,bytes);bytes=0;}
+        }
+        if(bytes>0)yield return Tuple.Create(start,bytes);
+    }
     public IEnumerable<byte[]> Data(Entry e){
         long todo=e.Size,valid=e.Valid;
-        foreach(var c in fs.Chain(e)){
-            long start=fs.Offset(c);
-            int bytes=(int)Math.Min(fs.Unit,todo);
-            for(int i=0;i<bytes;i+=1048576){
+        foreach(var run in Runs(e)){
+            long start=run.Item1;
+            int bytes=(int)Math.Min(run.Item2,todo);
+            int step=4194304;
+            for(int i=0;i<bytes;i+=step){
                 cancel.ThrowIfCancellationRequested();
-                int n=Math.Min(1048576,bytes-i),take=(int)Math.Min(n,valid);
+                int n=Math.Min(step,bytes-i),take=(int)Math.Min(n,valid);
                 byte[] data;
                 if(take>0){
                     try{data=src.Read(start+i,fs.Align(take));}
-                    catch(BadRead){cancel.ThrowIfCancellationRequested();data=src.Read(start+i,fs.Align(take));}
+                    catch(BadRead){
+                        cancel.ThrowIfCancellationRequested();
+                        step=Math.Min(1048576,fs.Unit);
+                        n=Math.Min(step,bytes-i);take=Math.Min(take,n);
+                        data=src.Read(start+i,fs.Align(take));
+                    }
                     if(data.Length!=n)Array.Resize(ref data,n);
                     if(take<n)Array.Clear(data,take,n-take);
                 }else data=new byte[n];

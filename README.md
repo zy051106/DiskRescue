@@ -1,12 +1,22 @@
 # DiskRescue
 
-**Windows x64 · 1.2.0-beta · Apache-2.0 · by zy051106** | [简体中文](README.zh-CN.md)
+**Windows x64 · 1.3.0-beta · Apache-2.0 · by zy051106** | [简体中文](README.zh-CN.md)
 
-Read-only exFAT recovery, disk imaging and offline file checks for Windows. Use an existing local copy or raw image first. No sign-in or cloud upload.
+Copy files between healthy local disks, recover exFAT media read-only, or inspect existing copies offline. No sign-in or cloud upload.
+
+![Home](docs/home.png)
+
+## File Transfer — healthy disks only
+
+Start Transfer → drop files or folders on Source → Browse for an existing destination → Start Transfer → review the full list. Originals stay in place; duplicate names receive a number. Fast Copy checks length. Select Verified Copy to compare SHA-256. English is the default; the language switch remembers your choice.
+
+![Transfer](docs/transfer.png)
+
+See [transfer and resume](docs/transfer.md) and [performance notes](docs/performance.md). Do not use ordinary copying on damaged media.
 
 > Beta, not a hardware write blocker. Cancel Windows format prompts. Do not run repairs on the original disk. Stop if a device repeatedly disconnects or reports changing capacity. Seek professional help for irreplaceable files.
 
-## Use
+## Data Recovery · choose Start Recovery on Home
 
 1. Extract the entire Windows ZIP on a healthy drive. Keep Tools next to DiskRescue.exe. Requires .NET Framework 4.8 and [Microsoft Visual C++ v14 x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 2. Run DiskRescue.exe, switch to English, choose Local files / Local folder or open an image. For a non-system USB disk, verify the model and capacity before approving the separate read-only helper. Select the partition and Diagnose.

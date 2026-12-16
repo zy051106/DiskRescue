@@ -28,7 +28,9 @@ class MemoryDisk:IBlockSource {
     public string Identity=>"synthetic";
     public byte[] data=new byte[512*1024];
     public long bad=-1,unplug=-1;
+    public int ReadCount;
     public byte[] Read(long off,int n){
+        ReadCount++;
         Blocks.Check(Length,off,n);
         if(unplug>=off&&unplug<off+n)throw new Gone("removed");
         if(bad>=off&&bad<off+n)throw new BadRead("bad");
@@ -158,6 +160,7 @@ class Tests {
             }
             var smartDisk=Fixture();
             SmartTests.Run(dir,Open(smartDisk),smartDisk);
+            TransferTests.All(dir,smartDisk,Open(smartDisk));
             return 0;
         }catch(Exception e){Console.WriteLine(e);return 1;}
     }

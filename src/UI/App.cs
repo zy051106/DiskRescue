@@ -13,12 +13,14 @@ using System.Globalization;
 
 static class Program {
     [STAThread] public static void Main(string[] args){
+        if(args.Length==1&&args[0]=="--transfer-worker"){Environment.ExitCode=Jobs.Worker();return;}
         if(args.Length>0&&args[0]=="--pdf-pages"){try{Environment.ExitCode=Render.Worker(args);}catch{Environment.ExitCode=10;}return;}
         if(args.Length>0&&args[0]=="--read-usb"){try{UsbSource.Serve(args);}catch{}return;}
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException+=(o,e)=>MessageBox.Show(e.Exception.Message,"DiskRescue");
-        Application.Run(new MainWindow());
+        Preferences.Load();
+        Application.Run(new Shell());
     }
 }
 static class Preview {
@@ -44,7 +46,7 @@ static class Preview {
 }
 partial class MainWindow:Form {
     readonly Panel scanStrip=new Panel{Dock=DockStyle.Bottom,Height=20,Visible=false};
-    bool en=false,busy,sync,showDeleted;
+    bool en=Preferences.English,busy,sync,showDeleted;
     string T(string zh,string english)=>en?english:zh;
     readonly Color navy=Color.FromArgb(19,37,58),teal=Color.FromArgb(0,111,105),light=Color.FromArgb(239,244,247);
     readonly ComboBox devices=new ComboBox(),parts=new ComboBox();
@@ -86,7 +88,7 @@ partial class MainWindow:Form {
     }
     void AddRow(TableLayoutPanel layout,int row,Control c){layout.Controls.Add(c,0,row);}
     public MainWindow(){
-        Text="DiskRescue   •   Smart Recovery   |   1.2.0-beta   ·   zy051106";Font=normal;BackColor=light;ForeColor=navy;
+        Text="DiskRescue   •   Data Recovery   |   1.3.0-beta   ·   zy051106";Font=normal;BackColor=light;ForeColor=navy;
         StartPosition=FormStartPosition.CenterScreen;MinimumSize=new Size(1060,650);Size=new Size(1270,815);
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
@@ -96,7 +98,7 @@ partial class MainWindow:Form {
         var brand=new Label{Dock=DockStyle.Left,Text="DiskRescue",Width=150,Font=head,ForeColor=Color.White,TextAlign=ContentAlignment.MiddleLeft};
         caption.Dock=DockStyle.Fill;caption.ForeColor=Color.FromArgb(131,225,207);caption.TextAlign=ContentAlignment.MiddleLeft;
         Term(caption,"  exFAT    /    只读磁盘诊断与恢复","  exFAT    /    READ-ONLY DIAGNOSTICS & RECOVERY");
-        var lang=B("English","简体中文",100,()=>{en=!en;Translate();});lang.Dock=DockStyle.Right;
+        var lang=B("English","简体中文",100,()=>{en=!en;Preferences.Set(en);Translate();});lang.Dock=DockStyle.Right;
         var lp=new Panel{Dock=DockStyle.Right,Width=100,Padding=new Padding(0,14,0,14)};lp.Controls.Add(lang);
         banner.Controls.AddRange(new Control[]{caption,brand,lp});AddRow(layout,0,banner);
         var row=Flow();row.Padding=new Padding(9,2,0,0);AddRow(layout,1,row);
@@ -125,7 +127,7 @@ partial class MainWindow:Form {
         var right=new SplitContainer{Orientation=Orientation.Horizontal,Dock=DockStyle.Fill,Height=510,SplitterDistance=340,Panel1MinSize=115,Panel2MinSize=65,SplitterWidth=6};
         split.Panel2.Controls.Add(right);
         Fit(tree);tree.CheckBoxes=true;tree.BorderStyle=BorderStyle.None;tree.ItemHeight=26;tree.HideSelection=false;
-        tree.AfterSelect+=(o,e)=>{if(!sync){current=(Entry)e.Node.Tag;search.Text="";DisplayFiles();}};
+        tree.AfterSelect+=(o,e)=>{if(!sync&&e.Node.Tag is Entry){current=(Entry)e.Node.Tag;search.Text="";DisplayFiles();}};
         tree.AfterCheck+=(o,e)=>{if(!sync){Toggle((Entry)e.Node.Tag,e.Node.Checked);RefreshMarks();DisplayFiles();}};
         split.Panel1.Controls.Add(tree);Fit(files);files.View=View.Details;files.FullRowSelect=true;files.CheckBoxes=true;
         files.MultiSelect=false;files.BorderStyle=BorderStyle.None;files.HideSelection=false;
@@ -184,9 +186,10 @@ partial class MainWindow:Form {
         }
     }
     void Error(Exception ex){MessageBox.Show(this,ex.Message,"DiskRescue",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
-    void RefreshDisks(){
+    async void RefreshDisks(){
         devices.Items.Clear();
-        try{foreach(var d in Usb.All())devices.Items.Add(d);
+        try{var candidates=await Task.Run(()=>Usb.All());if(IsDisposed||busy)return;
+            foreach(var d in candidates)devices.Items.Add(d);
             if(devices.Items.Count>0)devices.SelectedIndex=0;
             else status.Text=T("未发现可用 USB，可打开镜像","No USB found. Open a disk image.");
         }catch(Exception ex){status.Text=ex.Message;}
@@ -208,7 +211,10 @@ partial class MainWindow:Form {
     }
     void OpenUsb(){
         var u=devices.SelectedItem as Usb;if(u==null)return;
-        Connect(new UsbSource(u),u.ToString());
+        Run((ct,p)=>new UsbSource(u),opened=>{
+            Preferences.Protected.Add(u.Number);
+            BeginInvoke(new Action(()=>Connect(opened,u.ToString())));
+        });
     }
     void OpenImage(){
         using(var d=new OpenFileDialog{Filter="Disk image|*.dd;*.img;*.raw;*.bin|All|*.*"})
@@ -250,6 +256,11 @@ partial class MainWindow:Form {
     void PopulateTree(){
         if(fs==null&&localPaths==null)return;
         sync=true;tree.BeginUpdate();tree.Nodes.Clear();
+        tree.BeforeExpand-=ExpandFolder;tree.BeforeExpand+=ExpandFolder;
+        if(IsHandleCreated&&RootEntry.Children.Any(e=>e.Directory)){
+            var top=FolderNode(RootEntry);tree.Nodes.Add(top);top.Expand();tree.SelectedNode=top;
+            current=RootEntry;tree.EndUpdate();sync=false;DisplayFiles();Totals();return;
+        }
         Func<Entry,TreeNode> make=null;
         make=e=>{
             var node=new TreeNode((e.Deleted?"× ":"")+e.Name){Tag=e,Checked=selected.Contains(e)};
@@ -259,6 +270,22 @@ partial class MainWindow:Form {
         };
         var root=make(RootEntry);tree.Nodes.Add(root);root.Expand();tree.SelectedNode=root;
         current=RootEntry;tree.EndUpdate();sync=false;DisplayFiles();Totals();
+    }
+    TreeNode FolderNode(Entry e){
+        var node=new TreeNode((e.Deleted?"× ":"")+e.Name){Tag=e,Checked=selected.Contains(e)};
+        if(e.Deleted||e.Suspect)node.ForeColor=Color.DarkOrange;
+        if(e.Children.Any(x=>x.Directory&&(showDeleted||!x.Deleted)))node.Nodes.Add("…");
+        return node;
+    }
+    async void ExpandFolder(object sender,TreeViewCancelEventArgs args){
+        var node=args.Node;
+        if(node.Nodes.Count!=1||node.Nodes[0].Tag!=null)return;
+        var e=(Entry)node.Tag;bool include=showDeleted;
+        var children=await Task.Run(()=>e.Children.Where(x=>x.Directory&&(include||!x.Deleted)).OrderBy(x=>x.Name).ToArray());
+        if(IsDisposed||node.TreeView!=tree)return;
+        node.Nodes.Clear();
+        foreach(var child in children)node.Nodes.Add(FolderNode(child));
+        node.Expand();
     }
     void Totals(){
         var filesOnly=selected.Where(e=>!e.Directory).ToArray();
@@ -285,38 +312,64 @@ partial class MainWindow:Form {
     void RefreshMarks(){
         sync=true;
         Action<TreeNode> refresh=null;
-        refresh=n=>{n.Checked=selected.Contains((Entry)n.Tag);foreach(TreeNode c in n.Nodes)refresh(c);};
+        refresh=n=>{if(n.Tag is Entry)n.Checked=selected.Contains((Entry)n.Tag);foreach(TreeNode c in n.Nodes)refresh(c);};
         foreach(TreeNode n in tree.Nodes)refresh(n);
         sync=false;
     }
-    void DisplayFiles(){
+    int viewRevision;
+    async void DisplayFiles(){
+        int revision=++viewRevision;
         if(current==null)return;
-        sync=true;files.BeginUpdate();
-        try{
-            files.Items.Clear();string q=search.Text.Trim();
-            var list=(q.Length==0?current.Children.AsEnumerable():current.Walk().Skip(1).Where(e=>e.Name.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0))
-                .Where(e=>!e.Deleted||showDeleted);
+        var origin=current;
+        var root=RootEntry;
+        var q=search.Text.Trim();
+        int sort=column;
+        bool increasing=asc,include=showDeleted;
+        Func<Entry[]> collect=()=>{
+            var list=(q.Length==0?origin.Children.AsEnumerable():origin.Walk().Skip(1).Where(e=>e.Name.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0))
+                .Where(e=>!e.Deleted||include);
             Func<Entry,IComparable> field=e=>{
-                switch(column){case 1:return e.Size;case 2:return e.Time;case 3:return e.Issue;case 4:return e.Cluster;case 5:return e.PathInSource;default:return e.Name;}
+                switch(sort){case 1:return e.Size;case 2:return e.Time;case 3:return e.Issue;case 4:return e.Cluster;case 5:return e.PathInSource;default:return e.Name;}
             };
             var groups=list.OrderByDescending(e=>e.Directory);
+            return (increasing?groups.ThenBy(field):groups.ThenByDescending(field)).Take(15001).ToArray();
+        };
+        Entry[] rows;
+        if(IsHandleCreated&&(q.Length>0||origin.Children.Count>400)){
+            files.Items.Clear();
+            await Task.Delay(140);
+            if(IsDisposed||revision!=viewRevision||root!=RootEntry)return;
+            rows=await Task.Run(collect);
+            if(IsDisposed||revision!=viewRevision||root!=RootEntry)return;
+        }else rows=collect();
+        sync=true;files.BeginUpdate();
+        try{
+            files.Items.Clear();
             int n=0;
-            foreach(var e in asc?groups.ThenBy(field):groups.ThenByDescending(field)){
+            foreach(var e in rows){
                 if(++n>15000){status.Text=T("仅显示前 15,000 行，请缩小搜索范围。全选目录仍包含全部文件","View limited to 15,000. Refine search. Select tree includes all files.");break;}
                 string flag=e.Suspect?T("有异常","Warning"):e.Deleted?T("删除候选","Deleted"):e.Directory?T("文件夹","Folder"):T("已索引","Indexed");
                 var item=new ListViewItem(new[]{e.Name,e.Directory?"—":Counters.Size(e.Size),e.Time==default(DateTime)?"":e.Time.ToString("yyyy-MM-dd HH:mm"),flag,e.Cluster.ToString(),e.PathInSource.Substring(0,e.PathInSource.LastIndexOf('/'))}){
                     Tag=e,Checked=selected.Contains(e),ForeColor=e.Suspect||e.Deleted?Color.DarkOrange:navy,ToolTipText=e.Issue};
                 files.Items.Add(item);
+                if(n%350==0&&IsHandleCreated){
+                    files.EndUpdate();sync=false;
+                    await Task.Yield();
+                    if(IsDisposed||revision!=viewRevision||root!=RootEntry){return;}
+                    sync=true;files.BeginUpdate();
+                }
             }
             files.ShowItemToolTips=true;
-        }finally{files.EndUpdate();sync=false;}
+        }finally{if(sync&&!IsDisposed){files.EndUpdate();sync=false;}}
     }
     void ShowFile(){
         if(files.SelectedItems.Count==0)return;
         var e=(Entry)files.SelectedItems[0].Tag;
         if(e.Directory){
             Action<TreeNode> go=null;go=n=>{if(n.Tag==e){tree.SelectedNode=n;n.EnsureVisible();return;}foreach(TreeNode child in n.Nodes)go(child);};
-            foreach(TreeNode n in tree.Nodes)go(n);return;
+            foreach(TreeNode n in tree.Nodes)go(n);
+            if(current!=e){current=e;search.Clear();DisplayFiles();status.Text=e.PathInSource;}
+            return;
         }
         if(localPaths!=null){Locate(localPaths[e]);return;}
         Run((ct,p)=>{

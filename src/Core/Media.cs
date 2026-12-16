@@ -96,6 +96,13 @@ static class Native {
         if(!DeviceIoControl(h,code,IntPtr.Zero,0,b,len,out n,IntPtr.Zero))throw new Win32Exception(Marshal.GetLastWin32Error());
         if(n<8)throw new IOException("Missing disk information");return b;
     }
+    public static int Number(string root){
+        using(var h=Open(@"\\.\"+root.Substring(0,2),0)){
+            var ext=Query(h,0x560000,65536);
+            if(BitConverter.ToInt32(ext,0)!=1)throw new IOException("Multi-disk volume");
+            return BitConverter.ToInt32(ext,8);
+        }
+    }
     public static void CheckVolume(string root,int source){
         using(var h=Open(@"\\.\"+root.Substring(0,2),0)){
             var ext=Query(h,0x560000,65536);

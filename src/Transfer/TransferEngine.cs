@@ -1,0 +1,452 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Text;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Runtime.InteropServices;
+using System.Web.Script.Serialization;
+using System.Management;
+
+sealed class TransferRequest {
+    public string Id=Guid.NewGuid().ToString("N"), Target;
+    public string[] Inputs;
+    public string PriorId;
+    public bool Verify,Chinese;
+    public int[] Protected=new int[0];
+    public Dictionary<string,string> Volumes=new Dictionary<string,string>();
+    public string State="Ready";
+}
+sealed class TransferProgress {
+    public long Bytes,Total,Traffic,Free,InFlight,Activity;
+    public int Good,Failed,Skipped,Count,Workers;
+    public string Phase="Scanning",Current="",Note="";
+}
+sealed class Mark {
+    public string Source,Dest,Part,Status,Message,Hash;
+    public long Size,Modified,Offset;
+}
+static class Jobs {
+    public static string Home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DiskRescue","Jobs");
+    [ThreadStatic] static JavaScriptSerializer codec;
+    static JavaScriptSerializer Codec=>codec??(codec=new JavaScriptSerializer{MaxJsonLength=16777216});
+    public static string Json(object x)=>Codec.Serialize(x);
+    public static T Parse<T>(string s)=>Codec.Deserialize<T>(s);
+    public static string PathFor(string id){
+        if(!Guid.TryParseExact(id,"N",out var guid))throw new InvalidDataException();
+        return Path.Combine(Home,guid.ToString("N")+".job");
+    }
+    public static void Save(TransferRequest job){
+        Guard.CheckLinks(Home);Directory.CreateDirectory(Home);
+        var path=PathFor(job.Id);var tmp=path+Guid.NewGuid().ToString("N");
+        using(var f=new StreamWriter(new FileStream(tmp,FileMode.CreateNew,FileAccess.Write)))f.Write(Json(job));
+        if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
+    }
+    public static int Worker(){
+        if(Environment.GetEnvironmentVariable("DISKRESCUE_EPHEMERAL")=="1")
+            Home=Path.Combine(Path.GetTempPath(),"RescueTest-"+Guid.NewGuid().ToString("N"));
+        Console.SetIn(new StreamReader(Console.OpenStandardInput(),new UTF8Encoding(false)));
+        Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
+        try{
+            var req=Parse<TransferRequest>(Console.ReadLine());
+            var engine=new TransferEngine(req);
+            Task.Run(()=>{string line;while((line=Console.ReadLine())!=null)engine.Command(line);engine.Command("pause");});
+            using(var tick=new System.Threading.Timer(_=>Console.WriteLine(Json(engine.Status)),null,0,250)){
+                engine.Run();
+            }
+            Console.WriteLine(Json(engine.Status));return 0;
+        }catch(Exception e){Console.WriteLine(Json(new TransferProgress{Phase="Error",Note=e.Message}));return 1;}
+    }
+}
+sealed class TransferEngine {
+    const int MiB=1048576,Block=16*MiB;
+    readonly TransferRequest job;
+    public readonly TransferProgress Status=new TransferProgress();
+    readonly object gate=new object();
+    readonly Dictionary<string,Mark> ledger=new Dictionary<string,Mark>(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> reserved=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> inputs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    readonly List<Mark> queue=new List<Mark>();
+    readonly ConcurrentDictionary<string,byte> active=new ConcurrentDictionary<string,byte>();
+    readonly ConcurrentDictionary<string,byte> skip=new ConcurrentDictionary<string,byte>();
+    readonly ConcurrentDictionary<int,ConcurrentBag<byte[]>> pool=new ConcurrentDictionary<int,ConcurrentBag<byte[]>>();
+    volatile string stop;
+    string dest;
+    bool fat;
+    int max=8;
+    StreamWriter log;
+    readonly Stopwatch clock=Stopwatch.StartNew();
+    long lastTune,lastTraffic,latency,count;
+    double lastRate,lastLatency;
+    public TransferEngine(TransferRequest request){job=request;}
+    string T(string en,string cn)=>job.Chinese?cn:en;
+    public void Command(string c){
+        if(c=="pause"||c=="cancel")stop=c;
+        if(c.StartsWith("skip:")&&active.ContainsKey(c.Substring(5)))skip[c.Substring(5)]=1;
+    }
+    void Check(string file=""){
+        if(stop!=null||skip.ContainsKey(file))throw new OperationCanceledException();
+    }
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool GetVolumeNameForVolumeMountPoint(string name,StringBuilder vol,int length);
+    static string Identity(string root){
+        var b=new StringBuilder(128);
+        if(!GetVolumeNameForVolumeMountPoint(root,b,b.Capacity))throw new IOException("Cannot verify volume / 无法确认卷");
+        return b.ToString();
+    }
+    static string Root(string s)=>Path.GetPathRoot(s).ToUpperInvariant();
+    static string Normalize(string raw){
+        if(string.IsNullOrEmpty(raw)||raw.Length<3||raw[1]!=':'||raw[2]!='\\'||raw.Substring(2).Contains(":"))
+            throw new IOException("Local absolute path required / 仅支持本地绝对路径");
+        var full=Path.GetFullPath(raw);
+        return full.Length>3?full.TrimEnd('\\'):full;
+    }
+    static bool Under(string child,string dir)=>child.Equals(dir,StringComparison.OrdinalIgnoreCase)||
+        child.StartsWith(dir.TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase);
+    static void Physical(string root,int[] blocked){
+        foreach(var disk in blocked)Native.CheckVolume(root,disk);
+    }
+    void Bind(string path){
+        string root=Root(path),id=Identity(root);
+        if(job.Volumes.TryGetValue(root,out var old)&&old!=id)
+            throw new IOException(T("Volume changed. Reconnect the original disk.","卷已更换，请重新连接原磁盘。"));
+        job.Volumes[root]=id;
+    }
+    void Destination(){
+        if(job.Volumes[Root(dest)]!=Identity(Root(dest)))throw new Gone("Destination changed / 目标盘已更换");
+        Physical(Root(dest),job.Protected);
+    }
+    static bool IsSsd(int disk){
+        try{
+            using(var query=new ManagementObjectSearcher(@"root\Microsoft\Windows\Storage","SELECT MediaType,DeviceId FROM MSFT_PhysicalDisk"))
+            using(var list=query.Get())
+                foreach(ManagementObject d in list)using(d)
+                    if(Convert.ToString(d["DeviceId"])==disk.ToString())return Convert.ToInt32(d["MediaType"])==4;
+        }catch{}
+        return false;
+    }
+    int Limit(string a,string b){
+        if(a==b)return IsSsdSafe(a)?4:1;
+        try{
+            int left=Native.Number(a),right=Native.Number(b);
+            if(left==right)return 1;
+            if(new DriveInfo(a).DriveType==DriveType.Removable||new DriveInfo(b).DriveType==DriveType.Removable||
+               Usb.All().Any(u=>u.Number==left||u.Number==right))return 4;
+            return IsSsd(left)&&IsSsd(right)?8:1;
+        }catch{return 1;}
+    }
+    static bool IsSsdSafe(string root){
+        try{return IsSsd(Native.Number(root));}catch{return false;}
+    }
+    void Record(Mark m,string state,string reason=""){
+        lock(gate){
+            m.Status=state;m.Message=reason;
+            log.WriteLine(Jobs.Json(m));
+            if(state!="Done"||Status.Good%64==0)log.Flush();
+        }
+    }
+    void Problem(Mark m,Exception e){
+        Record(m,"Error",e.Message);Status.Note=e.Message;
+        Interlocked.Increment(ref Status.Failed);
+    }
+    string Unique(string name){
+        lock(gate){
+            string s=name;
+            for(int i=2;reserved.Contains(s)||File.Exists(s)||Directory.Exists(s);i++)
+                s=Path.Combine(Path.GetDirectoryName(name),Path.GetFileNameWithoutExtension(name)+" ("+i+")"+Path.GetExtension(name));
+            reserved.Add(s);return s;
+        }
+    }
+
+    void Scan(string path,string target,int depth){
+        Check();
+        if(!inputs.Add(path))return;
+        var m=new Mark{Source=path,Dest=target};
+        try{
+            if(depth>128)throw new IOException("Directory depth limit");
+            var f=new FileInfo(path);
+            var attr=f.Attributes;
+            if((attr&FileAttributes.ReparsePoint)!=0){
+                Record(m,"Skipped","Reparse point");Status.Skipped++;return;
+            }
+            if((attr&FileAttributes.Directory)!=0){
+                if(File.Exists(target))target=Unique(target);
+                Guard.CheckLinks(target);
+                if(!Directory.Exists(target)){Destination();Directory.CreateDirectory(target);}
+                foreach(string child in Directory.EnumerateFileSystemEntries(path))
+                    Scan(child,Path.Combine(target,Path.GetFileName(child)),depth+1);
+                return;
+            }
+            m.Modified=f.LastWriteTimeUtc.Ticks;m.Size=f.Length;
+            Status.Count++;
+            if(Status.Count%64==0)Status.Current=path;
+            if(fat&&m.Size>uint.MaxValue)throw new IOException(T("File too large for FAT32","文件超过 FAT32 上限"));
+            if(ledger.TryGetValue(path,out Mark prev)&&prev.Modified==m.Modified&&prev.Size==m.Size&&
+                (prev.Status=="Done"&&job.PriorId!=null||Under(prev.Dest,dest)&&Path.GetDirectoryName(prev.Dest).Equals(Path.GetDirectoryName(target),StringComparison.OrdinalIgnoreCase))){
+                if(!Under(prev.Dest,dest)){
+                    var old=Jobs.Parse<TransferRequest>(File.ReadAllText(Jobs.PathFor(job.PriorId)));
+                    if(!Under(prev.Dest,Normalize(old.Target))||!old.Volumes.TryGetValue(Root(prev.Dest),out var volume)||
+                       !Directory.Exists(Root(prev.Dest))||volume!=Identity(Root(prev.Dest)))throw new IOException("Previous volume missing / 请重新连接上次的目标盘");
+                }
+                Guard.CheckLinks(prev.Dest);
+                if(prev.Status=="Done"&&File.Exists(prev.Dest)&&new FileInfo(prev.Dest).Length==prev.Size&&
+                    (!job.Verify||Matches(prev))){
+                    Status.Good++;return;
+                }
+                if(Under(prev.Dest,dest)&&prev.Part!=null&&prev.Part==prev.Dest+"."+job.Id+".partial"&&File.Exists(prev.Part)&&
+                    !File.Exists(prev.Dest)&&!Directory.Exists(prev.Dest)){
+                    Guard.CheckLinks(prev.Part);
+                    m=prev;reserved.Add(m.Dest);
+                }
+            }
+            if(m.Part==null){
+                m.Dest=Unique(target);
+                m.Part=m.Dest+"."+job.Id+".partial";
+                while(File.Exists(m.Part))m.Part=m.Dest+"."+Guid.NewGuid().ToString("N")+".partial";
+            }
+            queue.Add(m);Status.Total+=m.Size;
+        }catch(Exception ex)when(ex is IOException||ex is UnauthorizedAccessException){
+            if(ex is Gone)throw;
+            Problem(m,ex);
+        }
+    }
+    bool Matches(Mark prior){
+        foreach(var file in new[]{prior.Dest,prior.Source}){
+            using(var stream=File.OpenRead(file))
+            using(var h=SHA256.Create()){
+                var b=new byte[(int)Math.Min(MiB,prior.Size+1)];int n;
+                while((n=stream.Read(b,0,b.Length))>0){
+                    Check();Interlocked.Add(ref Status.Activity,n);
+                    h.TransformBlock(b,0,n,null,0);
+                }
+                h.TransformFinalBlock(Array.Empty<byte>(),0,0);
+                if(Blocks.Hex(h.Hash)!=prior.Hash)return false;
+            }
+        }
+        return true;
+    }
+    public void Run(){
+        dest=Guard.Target(Normalize(job.Target),-1);
+        if(!Directory.Exists(dest)||job.Inputs==null||job.Inputs.Length==0)throw new IOException("Select a source and existing destination / 请选择来源和现有目标目录");
+        Bind(dest);Destination();
+        var roots=job.Inputs.Select(Normalize).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        foreach(var s in roots){
+            Guard.Target(s,-1);Bind(s);
+            if(Under(dest,s)||Under(Jobs.Home,s)||Under(dest,Jobs.Home)||s.Length==3||
+                job.Volumes[Root(s)]==job.Volumes[Root(dest)]&&Root(s)!=Root(dest)||
+                Under(Path.Combine(dest,Path.GetFileName(s)),s)&&Directory.Exists(s))
+                throw new IOException(T("Select a folder outside the source and job store; disk roots are not supported.","请选择源目录和任务库以外的目录，不支持整个盘符。"));
+            if(!Directory.Exists(s)&&!File.Exists(s))throw new IOException("Source unavailable / 来源不可用: "+s);
+        }
+        foreach(string drive in roots.Select(Root).Distinct())max=Math.Min(max,Limit(drive,Root(dest)));
+        Status.Workers=Math.Min(2,max);
+        var driveInfo=new DriveInfo(Root(dest));fat=driveInfo.DriveFormat=="FAT32";
+        Status.Free=driveInfo.AvailableFreeSpace;
+        job.State="Scanning";Jobs.Save(job);
+        var journal=Jobs.PathFor(job.Id)+".jsonl";
+        Guard.CheckLinks(journal);
+        foreach(string file in job.PriorId==null?new[]{journal}:new[]{Jobs.PathFor(job.PriorId)+".jsonl",journal}){
+            if(!File.Exists(file))continue;
+            Guard.CheckLinks(file);
+            foreach(var line in File.ReadLines(file)){
+                if(stop!=null)break;
+                if(line.Length==0)continue;
+                try{
+                    var m=Jobs.Parse<Mark>(line);
+                    if(m?.Source!=null&&m.Dest!=null&&(file==journal||m.Status=="Done")){
+                        m.Dest=Normalize(m.Dest);
+                        ledger[m.Source]=m;
+                    }
+                }catch(ArgumentException){}
+            }
+        }
+        try{
+            using(log=new StreamWriter(new FileStream(journal,FileMode.Append,FileAccess.Write,FileShare.Read),new UTF8Encoding(false))){
+                log.WriteLine();
+                foreach(var p in roots){
+                    string output=Path.Combine(dest,Path.GetFileName(p));
+                    if(roots.Any(other=>Under(other,output)||Under(output,other))&&Directory.Exists(p))
+                        throw new IOException(T("Input and output trees overlap.","输入和输出目录重叠。"));
+                    Scan(p,output,0);
+                }
+                log.Flush();Status.Phase="Copying";
+                long required=queue.Sum(m=>m.Size-Math.Max(0,Math.Min(m.Size,m.Offset)));
+                if(required>Status.Free)throw new NoSpace();
+                if(stop!=null)throw new OperationCanceledException();
+                foreach(var group in queue.GroupBy(m=>m.Size>=64*MiB)){
+                    if(group.Key){
+                        foreach(var m in group){Check();ProcessOne(m).GetAwaiter().GetResult();}
+                    }else{
+                        var pending=new List<Task>();
+                        foreach(var m in group){
+                            while(pending.Count>=Status.Workers){
+                                var finished=Task.WhenAny(pending).GetAwaiter().GetResult();
+                                pending.Remove(finished);finished.GetAwaiter().GetResult();Tune();
+                            }
+                            if(stop!=null)break;
+                            if(max==1)ProcessOne(m).GetAwaiter().GetResult();
+                            else pending.Add(Task.Run(()=>ProcessOne(m)));
+                        }
+                        Task.WhenAll(pending).GetAwaiter().GetResult();
+                    }
+                }
+            }
+        }catch(OperationCanceledException){stop=stop??"pause";}
+        catch(Exception ex)when(ex is IOException||ex is UnauthorizedAccessException){
+            stop="pause";Status.Note=ex.Message;
+        }
+        Status.Phase=stop=="cancel"?"Cancelled":stop!=null?"Paused":Status.Failed+Status.Skipped>0?"Issues":"Completed";
+        job.State=Status.Phase;Jobs.Save(job);
+    }
+    void Tune(){
+        long now=clock.ElapsedMilliseconds;
+        if(now-lastTune<5000||max==1)return;
+        double rate=(Status.Traffic-lastTraffic)/(double)(now-lastTune);
+        double ms=Interlocked.Exchange(ref latency,0)/(double)Math.Max(1,Interlocked.Exchange(ref count,0));
+        if(lastRate>0&&(rate<lastRate*.85||ms>lastLatency*1.7+5))Status.Workers=Math.Max(1,Status.Workers-1);
+        else if(rate>=lastRate*.98)Status.Workers=Math.Min(max,Status.Workers+1);
+        lastRate=rate;lastLatency=ms;lastTraffic=Status.Traffic;lastTune=now;
+    }
+    async Task ProcessOne(Mark m){
+        long started=clock.ElapsedMilliseconds;
+        active[m.Source]=1;Status.Current=m.Source;
+        try{
+            for(int attempt=0;;attempt++){
+                try{
+                    Check(m.Source);
+                    await Copy(m);
+                    Record(m,"Done");Interlocked.Add(ref Status.Bytes,m.Size);
+                    Interlocked.Increment(ref Status.Good);return;
+                }catch(IOException ex){
+                    int code=ex.HResult&65535;
+                    if(ex is NoSpace||ex is Gone||code==112||code==21||code==1167||
+                        !Directory.Exists(dest)||!Directory.Exists(Root(m.Source))){
+                        stop="pause";Status.Note=ex.Message;Record(m,"Paused",ex.Message);return;
+                    }
+                    if(attempt==2)throw;
+                    await Task.Delay(200*(attempt+1));
+                }
+            }
+        }catch(OperationCanceledException){
+            if(stop==null){Record(m,"Skipped");Interlocked.Increment(ref Status.Skipped);}
+            else Record(m,"Paused");
+        }catch(Exception e){Problem(m,e);}
+        finally{
+            active.TryRemove(m.Source,out _);skip.TryRemove(m.Source,out _);
+            if(Status.Current==m.Source)Status.Current=active.Keys.FirstOrDefault()??"";
+            Interlocked.Add(ref latency,clock.ElapsedMilliseconds-started);Interlocked.Increment(ref count);
+        }
+    }
+
+    static void Fill(Stream f,byte[] buffer,int n){
+        int done=0;
+        while(done<n){
+            int k=f.Read(buffer,done,n-done);
+            if(k==0)throw new EndOfStreamException();done+=k;
+        }
+    }
+    async Task Copy(Mark m){
+        string system=Root(Environment.SystemDirectory);
+        if(Root(dest)!=system||job.Protected.Length>0)Destination();
+        if(Root(m.Source)!=system&&Identity(Root(m.Source))!=job.Volumes[Root(m.Source)])throw new Gone("Source changed / 源盘已更换");
+        Guard.CheckLinks(Path.GetDirectoryName(m.Dest));
+        if(m.Size<MiB&&!job.Verify){
+            if(File.Exists(m.Part))m.Part=m.Dest+"."+Guid.NewGuid().ToString("N")+".partial";
+            using(var input=new FileStream(m.Source,FileMode.Open,FileAccess.Read,FileShare.Read,1)){
+                if(input.Length!=m.Size||File.GetLastWriteTimeUtc(m.Source).Ticks!=m.Modified)throw new IOException("Source changed / 来源已变更");
+                File.Copy(m.Source,m.Part,false);
+            }
+            Check(m.Source);
+            if(new FileInfo(m.Part).Length!=m.Size)throw new IOException("Size mismatch");
+            Interlocked.Add(ref Status.Traffic,m.Size);
+            File.Move(m.Part,m.Dest);
+            return;
+        }
+        int size=m.Size<64*MiB?MiB:4*MiB;
+        var buffers=pool.GetOrAdd(size,_=>new ConcurrentBag<byte[]>());
+        if(!buffers.TryTake(out byte[] a))a=new byte[size];
+        if(!buffers.TryTake(out byte[] b))b=new byte[size];
+        try{
+            using(var input=new FileStream(m.Source,FileMode.Open,FileAccess.Read,FileShare.Read,1,FileOptions.Asynchronous|FileOptions.SequentialScan))
+            using(var hash=job.Verify?SHA256.Create():null){
+                if(input.Length!=m.Size||File.GetLastWriteTimeUtc(m.Source).Ticks!=m.Modified)throw new IOException("Source changed / 来源已变更");
+                FileStream output=null;
+                if(m.Offset>=Block&&m.Offset<=m.Size&&m.Offset%Block==0&&File.Exists(m.Part)){
+                    Guard.CheckLinks(m.Part);
+                    using(var old=new FileStream(m.Part,FileMode.Open,FileAccess.ReadWrite,FileShare.None,1,FileOptions.Asynchronous)){
+                        bool match=old.Length>=m.Offset&&old.Length<=m.Size;
+                        long verified=old.Length;
+                        for(long pos=0;match&&pos<verified;pos+=size){
+                            Check(m.Source);
+                            int n=(int)Math.Min(size,verified-pos);
+                            Fill(input,a,n);Fill(old,b,n);Interlocked.Add(ref Status.Activity,n);
+                            using(var sha=SHA256.Create())match=sha.ComputeHash(a,0,n).SequenceEqual(sha.ComputeHash(b,0,n));
+                        }
+                        if(match){
+                            input.Position=0;
+                            if(hash!=null)for(long pos=0;pos<verified;pos+=size){
+                                Check(m.Source);int n=(int)Math.Min(size,verified-pos);Fill(input,a,n);hash.TransformBlock(a,0,n,null,0);
+                            }
+                            input.Position=verified;
+                            await Pump(input,old,m,hash,a,b);
+                        }
+                        if(!match)m.Offset=0;
+                    }
+                }else m.Offset=0;
+                if(m.Offset==0){
+                    input.Position=0;hash?.Initialize();
+                    if(File.Exists(m.Part))m.Part=m.Dest+"."+Guid.NewGuid().ToString("N")+".partial";
+                    output=new FileStream(m.Part,FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.Asynchronous|FileOptions.SequentialScan);
+                    using(output)await Pump(input,output,m,hash,a,b);
+                }
+                Check(m.Source);
+                if(new FileInfo(m.Part).Length!=m.Size)throw new IOException("Size mismatch / 大小不匹配");
+                if(hash!=null){
+                    hash.TransformFinalBlock(Array.Empty<byte>(),0,0);
+                    m.Hash=Blocks.Hex(hash.Hash);
+                    using(var verify=SHA256.Create())
+                    using(var file=File.OpenRead(m.Part)){
+                        int n;
+                        while((n=file.Read(a,0,size))>0){Check(m.Source);Interlocked.Add(ref Status.Activity,n);verify.TransformBlock(a,0,n,null,0);}
+                        verify.TransformFinalBlock(Array.Empty<byte>(),0,0);
+                        if(m.Hash!=Blocks.Hex(verify.Hash))throw new IOException("SHA-256 mismatch");
+                    }
+                }
+                Check(m.Source);
+                File.SetLastWriteTimeUtc(m.Part,new DateTime(m.Modified,DateTimeKind.Utc));
+                lock(gate){
+                    if(File.Exists(m.Dest)||Directory.Exists(m.Dest))m.Dest=Unique(m.Dest);
+                    File.Move(m.Part,m.Dest);
+                }
+            }
+        }finally{buffers.Add(a);buffers.Add(b);}
+    }
+    async Task Pump(FileStream input,FileStream output,Mark m,SHA256 hash,byte[] a,byte[] b){
+        long offset=input.Position;
+        Interlocked.Add(ref Status.InFlight,offset);
+        Task write=Task.CompletedTask;
+        try{
+            while(offset<m.Size){
+                Check(m.Source);
+                int n=await input.ReadAsync(a,0,(int)Math.Min(Math.Min(a.Length,Block-offset%Block),m.Size-offset));
+                if(n==0)throw new EndOfStreamException();
+                hash?.TransformBlock(a,0,n,null,0);
+                await write;
+                write=output.WriteAsync(a,0,n);
+                var temp=a;a=b;b=temp;offset+=n;
+                Interlocked.Add(ref Status.Traffic,n);Interlocked.Add(ref Status.InFlight,n);
+                if(offset%Block==0){
+                    await write;
+                    output.Flush();
+                    m.Offset=offset;Record(m,"Checkpoint");
+                    if(!Guard.Room(m.Part,Math.Min(Block,m.Size-offset),0))throw new NoSpace();
+                }
+            }
+        }finally{Interlocked.Add(ref Status.InFlight,-offset);await write;}
+        output.Flush();
+    }
+}

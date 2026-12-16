@@ -1,0 +1,300 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Threading.Tasks;
+using System.Diagnostics;
+using System.Text;
+using System.Collections.Generic;
+
+static class Preferences {
+    public static bool English=true;
+    public static HashSet<int> Protected=new HashSet<int>();
+    public static string Setting=>Path.Combine(Path.GetDirectoryName(Jobs.Home),"language");
+    public static void Load(){try{English=File.ReadAllText(Setting)!="zh";}catch{}}
+    public static void Set(bool value){
+        English=value;
+        try{Guard.CheckLinks(Setting);Directory.CreateDirectory(Path.GetDirectoryName(Setting));File.WriteAllText(Setting,value?"en":"zh");}catch{}
+    }
+    public static string T(string en,string cn)=>English?en:cn;
+}
+sealed class Shell:Form {
+    static readonly Color navy=Color.FromArgb(19,37,58),teal=Color.FromArgb(0,112,101),gray=Color.FromArgb(91,108,128),light=Color.FromArgb(241,245,249);
+    static string T(string en,string cn)=>Preferences.T(en,cn);
+    readonly Font small=new Font("Microsoft YaHei UI",9),big=new Font("Segoe UI",21,FontStyle.Bold),medium=new Font("Microsoft YaHei UI",12,FontStyle.Bold);
+    readonly Panel body=new Panel{Dock=DockStyle.Fill,AutoScroll=true};
+    readonly List<string> sources=new List<string>();
+    readonly Queue<float> history=new Queue<float>();
+    readonly Timer timer=new Timer{Interval=250};
+    readonly Stopwatch elapsed=new Stopwatch();
+    string target="",selectionId;
+    bool verified,transfer,active,stopping;
+    Button start,pause,skip,cancel,home,language;
+    Label destination,detail,speed,phase,totals;
+    ListBox list;
+    Panel chart;
+    ProgressBar progress;
+    Process child;
+    volatile TransferProgress live;
+    long lastTick,lastMoved,lastBytes,lastFiles,lastActivity;
+    int version;
+    TransferRequest request;
+    readonly List<Control> controls=new List<Control>();
+    public Shell(){
+        Text="DiskRescue    /    1.3.0-beta";Font=small;ForeColor=navy;BackColor=light;
+        StartPosition=FormStartPosition.CenterScreen;
+        AutoScaleMode=AutoScaleMode.None;
+        ClientSize=new Size(1040,732);MinimumSize=new Size(800,560);
+        Controls.Add(body);timer.Tick+=(s,e)=>Tick();
+        FormClosing+=(s,e)=>{if(active){e.Cancel=true;Send("pause");}};
+        Build(false);
+    }
+    Label L(Control parent,string text,int x,int y,int w,int h,Font font=null,Color? color=null){
+        var l=new Label{Text=text,Left=x,Top=y,Width=w,Height=h,TextAlign=ContentAlignment.MiddleLeft,
+            Font=font??small,ForeColor=color??navy,AutoEllipsis=true,UseMnemonic=false};
+        parent.Controls.Add(l);return l;
+    }
+    Button B(Control parent,string text,int x,int y,int width,Action action,bool primary=false){
+        var b=new Button{Text=text,Left=x,Top=y,Width=width,Height=36,BackColor=primary?teal:Color.White,ForeColor=primary?Color.White:navy,
+            Cursor=Cursors.Hand,FlatStyle=FlatStyle.Flat,Font=small};
+        b.FlatAppearance.BorderColor=primary?teal:Color.FromArgb(205,216,225);
+        b.Click+=(s,e)=>{try{action();}catch(Exception ex){MessageBox.Show(this,ex.Message,Text);}};
+        parent.Controls.Add(b);controls.Add(b);return b;
+    }
+    Panel PanelAt(Control p,int x,int y,int w,int h,Color color){
+        var v=new Panel{Left=x,Top=y,Width=w,Height=h,BackColor=color};p.Controls.Add(v);return v;
+    }
+    public void Build(bool page){
+        if(active)return;
+        version++;transfer=page;
+        body.SuspendLayout();
+        while(body.Controls.Count>0)body.Controls[0].Dispose();
+        controls.Clear();body.AutoScrollPosition=Point.Empty;
+        var content=PanelAt(body,0,0,1020,694,light);
+        body.Resize-=Center;body.Resize+=Center;Center(null,null);
+        var banner=PanelAt(content,0,0,1020,68,navy);
+        L(banner,"DiskRescue",28,0,200,65,big,Color.White);
+        L(banner,page?T("FILE TRANSFER","文件传输"):T("WORKSPACE","工作台"),241,2,270,65,small,Color.FromArgb(121,228,203));
+        if(page)home=B(banner,T("← Home","← 首页"),716,16,120,()=>Build(false));
+        language=B(banner,T("简体中文","English"),856,16,135,()=>{Preferences.Set(!Preferences.English);Build(page);});
+        if(page)Transfer(content);else Dashboard(content);
+        body.ResumeLayout(true);
+    }
+    void Center(object s,EventArgs e){if(body.Controls.Count>0)body.Controls[0].Left=Math.Max(0,(body.ClientSize.Width-1020)/2);}
+    void Dashboard(Panel p){
+        L(p,T("What would you like to do?","你想做什么？"),28,86,940,53,big);
+        L(p,T("Work locally. Keep your originals.","本地处理，保留原件。"),30,138,940,28,small,gray);
+        for(int i=0;i<2;i++){
+            bool copy=i==0;
+            var card=PanelAt(p,28+492*i,191,470,190,Color.White);
+            PanelAt(card,0,0,470,4,copy?teal:Color.SteelBlue);
+            L(card,copy?T("File Transfer","文件传输"):T("Data Recovery","数据恢复"),22,19,416,36,medium);
+            L(card,copy?T("Copy files between healthy disks and USB drives.\nResume interrupted copies or verify with SHA-256.","在正常磁盘与 U 盘间复制，支持断点续传及 SHA-256 校验。"):
+                T("Read exFAT media, create disk images or check local\ncopies. Use this for RAW or damaged USB drives.","提取 exFAT 文件、制作镜像或检查本地副本。RAW 或故障盘请选此项。"),22,56,434,57,small,gray);
+            B(card,copy?T("Start Transfer  →","开始传输  →"):T("Start Recovery  →","开始恢复  →"),22,130,196,()=>{
+                if(copy){Build(true);return;}
+                using(var view=new MainWindow())view.ShowDialog(this);
+                Build(false);
+            },copy);
+        }
+        L(p,T("Recent transfers","最近传输"),28,398,440,45,medium);
+        var recents=new ListBox{Left=28,Top=448,Width=962,Height=135,IntegralHeight=false,BorderStyle=BorderStyle.None,ItemHeight=26,HorizontalScrollbar=true};
+        p.Controls.Add(recents);
+        var jobs=new List<TransferRequest>();
+        if(Directory.Exists(Jobs.Home))foreach(string f in Directory.GetFiles(Jobs.Home,"*.job").OrderByDescending(File.GetLastWriteTimeUtc).Take(100)){
+            try{
+                var j=Jobs.Parse<TransferRequest>(File.ReadAllText(f));
+                if(j?.Inputs==null||j.Inputs.Length==0||Jobs.PathFor(j.Id)!=f)continue;
+                var text=File.GetLastWriteTime(f).ToString("yyyy-MM-dd  HH:mm")+"     "+Local(j.State)+"    "+Path.GetFileName(j.Inputs[0])+"  →  "+Path.GetFileName(j.Target);
+                jobs.Add(j);recents.Items.Add(text);
+            }catch{}
+        }
+        if(jobs.Count==0)recents.Items.Add(T("  No transfers yet.","  尚无传输记录。"));
+        Action resume=()=>{
+            if(recents.SelectedIndex<0||jobs.Count==0)return;
+            request=jobs[recents.SelectedIndex];selectionId=request.Id;
+            sources.Clear();sources.AddRange(request.Inputs);target=request.Target;verified=request.Verify;
+            Build(true);
+        };
+        recents.DoubleClick+=(s,e)=>resume();
+        B(p,T("Resume / retry selected","继续 / 重试所选任务"),28,600,228,resume);
+        B(p,T("Show logs","查看日志"),270,600,140,()=>{if(Directory.Exists(Jobs.Home))Process.Start("explorer.exe","\""+Jobs.Home+"\"");});
+        L(p,"DiskRescue   1.3.0-beta     /     zy051106",29,654,790,31,small,gray);
+    }
+    string Local(string s){
+        if(Preferences.English)return s;
+        switch(s){
+            case "Scanning":return "扫描中";case "Copying":return "正在复制";case "Completed":return "已完成";case "Paused":return "已暂停";
+            case "Cancelled":return "已取消";case "Issues":return "存在异常";case "Error":return "错误";default:return s;
+        }
+    }
+
+    void Transfer(Panel p){
+        var card=PanelAt(p,28,85,964,292,Color.White);
+        L(card,T("Source","来源"),20,12,200,37,medium);
+        B(card,T("+ Files","添加文件"),230,12,120,()=>{
+            using(var d=new OpenFileDialog{Multiselect=true})if(d.ShowDialog()==DialogResult.OK)Add(d.FileNames);
+        });
+        B(card,T("+ Folder","添加目录"),360,12,128,()=>Browse(true));
+        B(card,T("Remove","移除"),498,12,120,()=>{foreach(string x in list.SelectedItems.Cast<string>().ToArray())sources.Remove(x);Reset();});
+        B(card,T("Clear","清空"),628,12,110,()=>{sources.Clear();Reset();});
+        B(card,T("Swap folders","交换目录"),748,12,194,()=>{
+            if(sources.Count!=1||target==""||!Directory.Exists(sources[0]))throw new IOException(T("Select one source folder and a destination.","请选择单个来源文件夹和目标目录。"));
+            var a=sources[0];sources[0]=target;target=a;Reset();
+        });
+        list=new ListBox{Left=22,Top=62,Width=920,Height=91,IntegralHeight=false,AllowDrop=true,SelectionMode=SelectionMode.MultiExtended,HorizontalScrollbar=true};
+        card.Controls.Add(list);
+        list.DragEnter+=(s,e)=>{if(!active&&e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
+        list.DragDrop+=(s,e)=>{if(!active)Add((string[])e.Data.GetData(DataFormats.FileDrop));};
+        L(card,T("Destination","目标位置"),20,160,160,44,medium);
+        destination=L(card,"",180,160,598,44);
+        B(card,T("Browse…","浏览…"),792,166,150,()=>Browse(false));
+        var verify=new CheckBox{Text=T("Verified Copy   ·   SHA-256","完整校验   ·   SHA-256"),Left=22,Top=216,Width=285,Height=28,Checked=verified};
+        card.Controls.Add(verify);controls.Add(verify);
+        verify.CheckedChanged+=(s,e)=>{verified=verify.Checked;Reset();};
+        L(card,T("Off = Fast Copy (size only)   /   Keep both on conflict   /   Never delete originals","未勾选为快速复制（核对大小）   /   重名保留两份   /   不删除原件"),312,214,632,32,small,gray);
+        totals=L(card,"",22,250,917,33,small,teal);
+        phase=L(p,"",29,386,950,39,medium);
+        progress=new ProgressBar{Left=29,Top=434,Width=962,Height=13,Maximum=1000};p.Controls.Add(progress);
+        speed=L(p,"",29,451,960,34);
+        chart=PanelAt(p,29,491,962,63,Color.White);chart.Paint+=Graph;
+        detail=L(p,"",29,557,960,48,small,gray);
+        start=B(p,T("Start Transfer","开始传输"),28,620,220,Begin,true);
+        pause=B(p,T("Pause","暂停"),260,620,130,()=>Send("pause"));
+        skip=B(p,T("Skip current","跳过当前文件"),405,620,163,()=>Send("skip"));
+        cancel=B(p,T("Cancel","取消"),585,620,130,()=>Send("cancel"));
+        B(p,T("New task","新建任务"),781,620,209,()=>{sources.Clear();target="";verified=false;selectionId=null;Build(true);});
+        pause.Enabled=skip.Enabled=cancel.Enabled=false;
+        UpdateList();
+    }
+    void Reset(){selectionId=null;UpdateList();}
+    void Add(IEnumerable<string> paths){
+        foreach(var path in paths)if(!sources.Contains(path,StringComparer.OrdinalIgnoreCase))sources.Add(path);
+        Reset();
+    }
+    void Browse(bool source){
+        using(var d=new FolderBrowserDialog{ShowNewFolderButton=false}){
+            if(d.ShowDialog(this)!=DialogResult.OK)return;
+            if(source)Add(new[]{d.SelectedPath});
+            else{
+                if(selectionId!=null&&request!=null&&request.PriorId==null&&File.Exists(Jobs.PathFor(selectionId))&&
+                    !string.Equals(target,d.SelectedPath,StringComparison.OrdinalIgnoreCase)&&
+                    MessageBox.Show(this,T("Continue unfinished files only? Keep the previous destination connected. Choose No for a new full copy.","只继续未完成文件？请保持旧目标盘连接。选否可重新完整复制。"),Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes){
+                    target=d.SelectedPath;
+                    request=new TransferRequest{Inputs=sources.ToArray(),Target=target,Verify=verified,PriorId=selectionId,
+                        Volumes=request.Volumes.Where(x=>sources.Any(y=>string.Equals(Path.GetPathRoot(y),x.Key,StringComparison.OrdinalIgnoreCase))).ToDictionary(x=>x.Key,x=>x.Value)};
+                    selectionId=request.Id;UpdateList();
+                }else{target=d.SelectedPath;Reset();}
+            }
+        }
+    }
+    async void UpdateList(){
+        int current=++version;
+        list.BeginUpdate();list.Items.Clear();list.Items.AddRange(sources.ToArray());list.EndUpdate();
+        destination.Text=target.Length==0?T("Select a local folder","选择本地目录"):target;
+        phase.Text=selectionId!=null?T("Resume or retry unfinished files","继续或重试未完成文件"):T("Ready to copy","等待复制");
+        detail.Text=T("Drop files or folders onto the source list. Use Data Recovery for damaged drives.","拖放文件或目录到来源列表。故障盘请使用数据恢复。");
+        string path=target;var picks=sources.ToArray();
+        totals.Text=picks.Length+T(" selected"," 项已选择");
+        try{
+            string info=await Task.Run(()=>{
+                long bytes=0;bool folder=false;
+                foreach(var s in picks)if(Directory.Exists(s))folder=true;else bytes+=new FileInfo(s).Length;
+                return (folder?T("Folders counted at start","启动时统计目录"):Counters.Size(bytes))+
+                    (path==""?"":"     "+T("Free: ","可用：")+Counters.Size(new DriveInfo(Path.GetPathRoot(path)).AvailableFreeSpace));
+            });
+            if(current==version&&!active)totals.Text+="     ·     "+info;
+        }catch{}
+    }
+    void Graph(object sender,PaintEventArgs e){
+        var samples=history.ToArray();if(samples.Length<2)return;
+        float max=Math.Max(1,samples.Max());
+        var points=samples.Select((s,i)=>new PointF(i*chart.Width/119f,chart.Height-3-s/max*(chart.Height-7))).ToArray();
+        e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using(var pen=new Pen(teal,2))e.Graphics.DrawLines(pen,points);
+    }
+
+    async void Begin(){
+        if(active||sources.Count==0||target.Length==0){
+            if(!active)detail.Text=T("Select a source and destination first.","请先选择来源和目标目录。");return;
+        }
+        using(var review=new Form{Text=T("Confirm copy","确认复制"),Width=760,Height=480,StartPosition=FormStartPosition.CenterParent,Font=small,BackColor=light}){
+            var inputs=new ListBox{Left=20,Top=55,Width=700,Height=195,HorizontalScrollbar=true};
+            inputs.Items.AddRange(sources.ToArray());review.Controls.Add(inputs);
+            L(review,T("Sources","来源")+"   ·   "+sources.Count,20,8,700,40,medium);
+            review.Controls.Add(new TextBox{ReadOnly=true,Text=target,Left=20,Top=270,Width=700});
+            L(review,(verified?"SHA-256":T("Fast Copy","快速复制"))+T(" · Keep both · Originals retained"," · 重名保留两份 · 保留原件"),20,313,700,36);
+            var back=new Button{Left=385,Top=373,Height=40,Width=145,Text=T("Cancel","取消"),DialogResult=DialogResult.Cancel};
+            var ok=new Button{Left=548,Top=373,Height=40,Width=170,Text=T("Confirm and copy","确认复制"),DialogResult=DialogResult.OK};
+            review.Controls.AddRange(new Control[]{back,ok});review.AcceptButton=back;review.CancelButton=back;
+            review.Shown+=(s,e)=>back.Focus();
+            if(review.ShowDialog(this)!=DialogResult.OK)return;
+        }
+        if(selectionId==null)request=new TransferRequest{Inputs=sources.ToArray(),Target=target,Verify=verified};
+        request.Protected=Preferences.Protected.Union(request.Protected).ToArray();request.Chinese=!Preferences.English;
+        selectionId=request.Id;
+        active=true;stopping=false;history.Clear();
+        foreach(var b in controls)b.Enabled=false;
+        pause.Enabled=skip.Enabled=cancel.Enabled=true;
+        live=new TransferProgress();lastTick=lastMoved=lastBytes=lastFiles=0;
+        elapsed.Restart();timer.Start();
+        try{
+            var config=new ProcessStartInfo(Application.ExecutablePath,"--transfer-worker"){
+                CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,
+                StandardOutputEncoding=new UTF8Encoding(false),WorkingDirectory=AppDomain.CurrentDomain.BaseDirectory};
+            using(child=Process.Start(config)){
+                var process=child;
+                await Task.Run(()=>{
+                    var payload=new UTF8Encoding(false).GetBytes(Jobs.Json(request)+"\n");
+                    process.StandardInput.BaseStream.Write(payload,0,payload.Length);
+                    process.StandardInput.BaseStream.Flush();
+                    string line;
+                    while((line=process.StandardOutput.ReadLine())!=null)live=Jobs.Parse<TransferProgress>(line);
+                    process.WaitForExit();
+                    if(process.ExitCode!=0&&live.Phase!="Error")throw new IOException("Worker ended unexpectedly");
+                });
+            }
+        }catch(Exception ex){live=new TransferProgress{Phase="Error",Note=ex.Message};}
+        finally{
+            timer.Stop();elapsed.Stop();active=false;stopping=false;Tick();
+            foreach(var b in controls)b.Enabled=true;
+            pause.Enabled=skip.Enabled=cancel.Enabled=false;
+            if(live.Phase=="Completed"){selectionId=null;start.Text=T("Copy again","再次复制");}
+            else start.Text=T("Resume / Retry","继续 / 重试");
+            try{request=Jobs.Parse<TransferRequest>(File.ReadAllText(Jobs.PathFor(request.Id)));}catch{}
+        }
+    }
+    void Send(string cmd){
+        if(!active||child==null||stopping)return;
+        if(cmd!="skip")stopping=true;
+        try{
+            var bytes=Encoding.UTF8.GetBytes(cmd+(cmd=="skip"?":"+live.Current:"")+"\n");
+            child.StandardInput.BaseStream.Write(bytes,0,bytes.Length);child.StandardInput.BaseStream.Flush();
+        }catch{}
+    }
+    void Tick(){
+        var p=live;
+        long now=elapsed.ElapsedMilliseconds;
+        long completed=p.Good+p.Failed+p.Skipped;
+        if(p.Traffic!=lastBytes||p.Activity!=lastActivity||(p.Phase=="Scanning"?p.Count:completed)!=lastFiles)lastMoved=now;
+        lastActivity=p.Activity;
+        lastFiles=p.Phase=="Scanning"?p.Count:completed;
+        double rate=(p.Traffic-lastBytes)*1000d/Math.Max(1,now-lastTick);
+        double avg=p.Traffic*1000d/Math.Max(now,1);
+        lastTick=now;lastBytes=p.Traffic;
+        history.Enqueue((float)Math.Max(0,rate));if(history.Count>120)history.Dequeue();chart.Invalidate();
+        long done=Math.Min(p.Total,p.Bytes+p.InFlight);
+        progress.Style=active&&p.Phase=="Scanning"?ProgressBarStyle.Marquee:ProgressBarStyle.Continuous;
+        progress.Value=p.Phase=="Completed"?1000:p.Total==0?0:(int)(1000d*done/p.Total);
+        string eta=avg<=0?"—":TimeSpan.FromSeconds(Math.Min(31536000,(p.Total-done)/avg)).ToString(@"d\.hh\:mm\:ss");
+        phase.Text=stopping?T("Stopping after pending I/O…","正在等待读写结束…"):active&&now-lastMoved>=10000?
+            WaitMessage(now-lastMoved):
+            Local(p.Phase)+"    "+Counters.Size(done)+" / "+Counters.Size(p.Total);
+        speed.Text=T("Current ","当前 ")+Counters.Size((long)rate)+"/s     "+T("Average ","平均 ")+Counters.Size((long)avg)+"/s     ETA "+eta+"     "+T("Workers ","并发 ")+p.Workers;
+        totals.Text=T("Files ","文件 ")+p.Count+"     ✓ "+p.Good+"     × "+p.Failed+"     ↷ "+p.Skipped+"       "+T("Free at scan: ","扫描时可用：")+Counters.Size(p.Free);
+        detail.Text=(active?p.Current+"\r\n":"")+p.Note;
+    }
+    internal static string WaitMessage(long ms)=>ms<10000?"":T("Waiting for device","等待设备响应")+
+        (ms>=30000?T("   ·   Wait, pause or cancel","   ·   可等待、暂停或取消"):"");
+}

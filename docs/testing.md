@@ -1,5 +1,7 @@
 # Verification
 
+The 1.3 suite adds copy and resume tests using local fixtures. See [transfer benchmark](performance.md). The DISKRESCUE_CAPTURE=1 environment flag optionally generates screenshots of the empty English views during testing. Never include private paths in public images.
+
 Run ./scripts/build.ps1 -Test in PowerShell 7 on Windows x64. The suite uses generated fixtures in a unique RescueTest directory. No physical disks, private sample directory or credentials are required.
 
 Coverage: MBR/exFAT metadata, fragmented reads, bad sectors, simulated removal, resume, reserved space, 64-bit addressing, control selection, document salvage, PDF rendering, damaged ZIP entries and path traversal, CSV neutralization and remote journal rejection.

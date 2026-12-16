@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0-beta — File Transfer
+
+- English-first workspace with a persisted language choice and separate transfer and recovery screens.
+- Non-elevated local copy worker, adaptive scheduling, collision-safe names, optional SHA-256 and resumable checkpoints.
+- Transfer history, live rate chart, pause, cancel, skip and retry. No source deletion.
+- Bounded exFAT read merging with error fallback. Background indexing and search; existing recovery journals remain compatible.
+- Synthetic benchmark script, additional transfer regressions and offline screenshots.
+
 ## 1.2.0-beta — local release candidate
 
 - Public source layout, author and version metadata, bilingual documentation.

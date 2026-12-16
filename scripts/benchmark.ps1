@@ -1,0 +1,106 @@
+# PowerShell 7. Only generated fixtures under unique local benchmark folders are removed.
+param([ValidateSet('Quick','Small','Medium','Mixed','1GiB','5GiB','10GiB')]$Case='Quick',
+      [string]$From=[IO.Path]::GetTempPath(),[string]$To=[IO.Path]::GetTempPath(),
+      [ValidateRange(3,9)][int]$Rounds=3,[switch]$Explorer,[switch]$Verify)
+$ErrorActionPreference='Stop'
+$exe=(Resolve-Path "$PSScriptRoot\..\build\DiskRescue.exe").Path
+$token='DiskRescueBench-'+[guid]::NewGuid().ToString('N')
+foreach($base in @($From,$To)){
+    if($base -notmatch '^[A-Za-z]:\\' -or !(Test-Path -LiteralPath $base -PathType Container)){throw 'Existing local folders only'}
+    $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($base))
+    if ($drive.DriveType -notin 'Fixed','Removable'){throw 'Local disks only'}
+    if($drive.AvailableFreeSpace -lt 4GB){throw 'Insufficient space'}
+}
+$src=(New-Item -ItemType Directory -Path (Join-Path $From "$token-src")).FullName
+$dst=(New-Item -ItemType Directory -Path (Join-Path $To "$token-dst")).FullName
+function ClearFixture($dir){
+    $real=(Resolve-Path -LiteralPath $dir).Path
+    if($real -notin @($src,$dst) -or !(Split-Path $real -Leaf).StartsWith($token)){throw 'Unexpected benchmark folder'}
+    foreach($file in Get-ChildItem -LiteralPath $real -Force -Recurse){
+        if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected link'}
+        if(!$file.PSIsContainer -and $file.Name -notmatch '^fixture-\d+\.bin$'){throw 'Unexpected file'}
+    }
+    Remove-Item -LiteralPath $real -Recurse -Force
+}
+$spec=switch($Case){
+    Quick { @(256KB)*160 + @(64MB) }
+    Small { 0..9999 | ForEach-Object { (1+($_%64))*4096 } }
+    Medium { @(4MB)*128 }
+    Mixed { @(16KB)*500+@(8MB)*32+@(256MB) }
+    '1GiB' {1GB}
+    '5GiB' {5GB}
+    '10GiB' {10GB}
+}
+$total=($spec|Measure-Object -Sum).Sum
+foreach($d in @($src,$dst)){
+    if([IO.DriveInfo]::new([IO.Path]::GetPathRoot($d)).AvailableFreeSpace -lt 2*$total+2GB){throw 'Insufficient space for generated data'}
+}
+$rng=[Random]::new(134)
+$buffer=[byte[]]::new(4MB)
+$rng.NextBytes($buffer)
+$i=0
+foreach($size in $spec){
+    $p=Join-Path $src "fixture-$i.bin"
+    $stream=[IO.File]::Open($p,'CreateNew','Write')
+    try{
+        for($left=$size;$left -gt 0;$left-=$buffer.Length){$stream.Write($buffer,0,[int][Math]::Min([long]$buffer.Length,[long]$left))}
+    }finally{$stream.Dispose()}
+    $i++
+}
+$methods=@('DiskRescue','Robocopy')
+if($Explorer){$methods+='Explorer'}
+$results=for($round=0;$round -lt $Rounds;$round++){
+    for($j=0;$j -lt $methods.Count;$j++){
+        $method=$methods[($round+$j)%$methods.Count]
+        $toRoot=(New-Item -ItemType Directory -Path (Join-Path $dst "$method-$round")).FullName
+        $result=Join-Path $toRoot (Split-Path $src -Leaf)
+        $watch=[Diagnostics.Stopwatch]::StartNew()
+        if($method -eq 'DiskRescue'){
+            $start=[Diagnostics.ProcessStartInfo]::new($exe,'--transfer-worker')
+            $start.UseShellExecute=$false
+            $start.CreateNoWindow=$true
+            $start.EnvironmentVariables['DISKRESCUE_EPHEMERAL']='1'
+            $start.RedirectStandardInput=$true
+            $start.RedirectStandardOutput=$true
+            $start.StandardInputEncoding=[Text.UTF8Encoding]::new($false)
+            $worker=[Diagnostics.Process]::Start($start)
+            $worker.StandardInput.WriteLine((@{Inputs=@($src);Target=$toRoot;Verify=[bool]$Verify}|ConvertTo-Json -Compress))
+            $worker.StandardInput.Flush()
+            $data=$worker.StandardOutput.ReadToEnd()
+            $worker.WaitForExit()
+            if($worker.ExitCode -or (($data.Trim() -split '\n')[-1]|ConvertFrom-Json).Phase -ne 'Completed'){throw $data}
+            $worker.Dispose()
+        }elseif($method -eq 'Robocopy'){
+            & robocopy.exe $src $result /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP | Out-Null
+            if($LASTEXITCODE -ge 8){throw 'Robocopy failed'}
+        }else{
+            $elapsed=Read-Host "Manually copy $src into $toRoot using Explorer. Enter elapsed seconds after completion, then press Enter"
+        }
+        $watch.Stop()
+        $seconds=if($method -eq 'Explorer'){[double]$elapsed}else{$watch.Elapsed.TotalSeconds}
+        $files=Get-ChildItem -LiteralPath $result -File
+        if($files.Count -ne $i -or ($files|Measure-Object Length -Sum).Sum -ne $total){throw 'Incorrect output size/count'}
+        if($Verify -and $method -ne 'DiskRescue'){
+            $hashTimer=[Diagnostics.Stopwatch]::StartNew()
+            foreach($file in $files){
+                if((Get-FileHash $file.FullName).Hash -ne (Get-FileHash (Join-Path $src $file.Name)).Hash){throw 'Mismatch'}
+            }
+            $seconds+=$hashTimer.Elapsed.TotalSeconds
+        }
+        [pscustomobject]@{Method=$method;Round=$round+1;Seconds=$seconds;MiBs=[Math]::Round($total/1MB/$seconds,2)}
+        foreach($file in $files){
+            if($file.DirectoryName -ne $result -or $file.Name -notmatch '^fixture-\d+\.bin$' -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected output'}
+            if((Resolve-Path -LiteralPath $result).Path -ne $result -or !$result.StartsWith($dst+'\')){throw 'Unsafe path'}
+            Remove-Item -LiteralPath $file.FullName
+        }
+    }
+}
+$results | Format-Table
+foreach($group in ($results|Group-Object Method)){
+    $v=@($group.Group.Seconds|Sort-Object)
+    $median=($v[[Math]::Floor(($v.Count-1)/2)]+$v[[Math]::Floor($v.Count/2)])/2
+    '{0}  {1} median {2:N3} s  {3:N2} MiB/s' -f $Case,$group.Name,$median,($total/1MB/$median)
+}
+ClearFixture $src
+ClearFixture $dst
+$global:LASTEXITCODE=0

@@ -53,17 +53,21 @@ partial class MainWindow {
             using(var d=new FolderBrowserDialog{SelectedPath=dest.Text,Description=T("选择电脑上的恢复文件夹","Select a local recovery folder")})
                 if(d.ShowDialog(this)==DialogResult.OK){
                     string dir=Guard.Target(d.SelectedPath,-1);
-                    Run((ct,p)=>SafeFiles(dir,ct).Take(50001).ToArray(),paths=>LocalIndex(paths,dir));
+                    Run((ct,p)=>PrepareIndex(SafeFiles(dir,ct).Take(50001).ToArray(),dir,ct),x=>ShowIndex(x,dir));
                 }
         }else using(var d=new OpenFileDialog{Multiselect=true,Filter="All|*.*",InitialDirectory=dest.Text})
-            if(d.ShowDialog(this)==DialogResult.OK)LocalIndex(d.FileNames,null);
+            if(d.ShowDialog(this)==DialogResult.OK){
+                var paths=d.FileNames;
+                Run((ct,p)=>PrepareIndex(paths,null,ct),x=>ShowIndex(x,null));
+            }
     }
-    void LocalIndex(string[] paths,string parent){
+    Tuple<Entry,Dictionary<Entry,string>> PrepareIndex(string[] paths,string parent,CancellationToken ct){
         if(paths.Length==0||paths.Length>50000)throw new InvalidDataException(T("请选择 1–50,000 个文件","Select 1–50,000 files"));
         var root=new Entry{Directory=true,Name=T("电脑文件","Local files"),PathInSource=""};
         var map=new Dictionary<Entry,string>();
         var dirs=new Dictionary<string,Entry>(StringComparer.OrdinalIgnoreCase);
         foreach(string path in paths.Distinct(StringComparer.OrdinalIgnoreCase)){
+            ct.ThrowIfCancellationRequested();
             SmartJob.LocalGuard(path);
             var f=new FileInfo(path);
             string relative=parent==null?path.Substring(0,1)+path.Substring(2):path.Substring(parent.TrimEnd('\\').Length).TrimStart('\\');
@@ -82,6 +86,10 @@ partial class MainWindow {
             var e=new Entry{Name=f.Name,Size=f.Length,Time=f.LastWriteTime,PathInSource=node.PathInSource+"/"+f.Name};
             map[e]=f.FullName;node.Children.Add(e);
         }
+        return Tuple.Create(root,map);
+    }
+    void ShowIndex(Tuple<Entry,Dictionary<Entry,string>> data,string parent){
+        var root=data.Item1;var map=data.Item2;var paths=map.Values.ToArray();
         source?.Dispose();source=null;parts.Items.Clear();info=T("电脑副本 · 只读","Local copies · read only");
         ClearIndex();localPaths=map;localRoot=root;
         foreach(var e in map.Keys)selected.Add(e);
@@ -113,8 +121,11 @@ partial class MainWindow {
         using(var d=new OpenFileDialog{Filter="Smart Recovery|Local.drt;Recovery.tsv",InitialDirectory=dest.Text}){
             if(d.ShowDialog(this)!=DialogResult.OK)return;
             if(d.FileName.EndsWith(".drt",StringComparison.OrdinalIgnoreCase)){
-                LocalIndex(SmartJob.LoadLocal(d.FileName),null);
-                journal=d.FileName;
+                var path=d.FileName;
+                Run((ct,p)=>PrepareIndex(SmartJob.LoadLocal(path),null,ct),x=>{
+                    ShowIndex(x,null);journal=path;BeginInvoke(new Action(StartSmart));
+                });
+                return;
             }else{
                 if(fs==null)throw new IOException(T("请重新索引原 U 盘或镜像","Index the original drive/image"));
                 var engine=new RecoveryEngine(source,fs,new Counters(),CancellationToken.None);

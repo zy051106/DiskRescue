@@ -1,6 +1,20 @@
-# DiskRescue · 只读数据恢复
+# DiskRescue · 文件传输与只读数据恢复
 
-Windows x64 · 1.2.0-beta · 作者 zy051106 · Apache-2.0 · [English](README.md)
+Windows x64 · 1.3.0-beta · 作者 zy051106 · Apache-2.0 · [English](README.md)
+
+![首页](docs/home.png)
+
+首次默认英文，右上角切换简体中文，自动记住选择。将整个压缩包解压到正常磁盘，保留 Tools 目录。
+
+## 文件传输（仅限健康的本地磁盘和 U 盘）
+
+点击 Start Transfer，拖入文件或文件夹，Browse 选择现有目标目录，再点击 Start Transfer 并确认清单。复制保留原件，同名自动编号。快速模式只核对大小，重要资料勾选 Verified Copy 做 SHA-256 内容校验。
+
+![文件传输](docs/transfer.png)
+
+[暂停和续传说明](docs/transfer.md) · [性能实测](docs/performance.md)
+
+## 数据恢复（首页 Start Recovery）
 
 可从非系统 USB 或原始镜像提取 exFAT 目录，也可以直接检查电脑上的副本。软件离线运行，不上传文件。
 
