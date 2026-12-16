@@ -1,0 +1,19 @@
+name: Prepare candidate (no publishing)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: ./scripts/build.ps1 -Package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DiskRescue-win-x64
+          path: build/DiskRescue-*-win-x64.zip
+          if-no-files-found: error
