@@ -10,13 +10,13 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Web.Script.Serialization;
-using System.Management;
 
 sealed class TransferRequest {
     public string Id=Guid.NewGuid().ToString("N"), Target;
     public string[] Inputs;
     public string PriorId;
     public bool Verify,Chinese;
+    public int WorkerLimit; // Optional upper bound, never overrides device safety limits.
     public int[] Protected=new int[0];
     public Dictionary<string,string> Volumes=new Dictionary<string,string>();
     public string State="Ready";
@@ -120,32 +120,19 @@ sealed class TransferEngine {
         if(job.Volumes[Root(dest)]!=Identity(Root(dest)))throw new Gone("Destination changed / 目标盘已更换");
         Physical(Root(dest),job.Protected);
     }
-    static bool IsSsd(int disk){
-        try{
-            using(var query=new ManagementObjectSearcher(@"root\Microsoft\Windows\Storage","SELECT MediaType,DeviceId FROM MSFT_PhysicalDisk"))
-            using(var list=query.Get())
-                foreach(ManagementObject d in list)using(d)
-                    if(Convert.ToString(d["DeviceId"])==disk.ToString())return Convert.ToInt32(d["MediaType"])==4;
-        }catch{}
-        return false;
-    }
     int Limit(string a,string b){
-        if(a==b)return IsSsdSafe(a)?4:1;
         try{
-            int left=Native.Number(a),right=Native.Number(b);
-            if(left==right)return 1;
-            if(new DriveInfo(a).DriveType==DriveType.Removable||new DriveInfo(b).DriveType==DriveType.Removable||
-               Usb.All().Any(u=>u.Number==left||u.Number==right))return 4;
-            return IsSsd(left)&&IsSsd(right)?8:1;
+            bool removable=new DriveInfo(a).DriveType==DriveType.Removable||new DriveInfo(b).DriveType==DriveType.Removable;
+            if(removable)return a==b?1:4;
+            if(Native.SeekPenalty(a)!=false||a!=b&&Native.SeekPenalty(b)!=false)return 1;
+            return 8;
         }catch{return 1;}
     }
-    static bool IsSsdSafe(string root){
-        try{return IsSsd(Native.Number(root));}catch{return false;}
-    }
     void Record(Mark m,string state,string reason=""){
+        m.Status=state;m.Message=reason;
+        string line=Jobs.Json(m);
         lock(gate){
-            m.Status=state;m.Message=reason;
-            log.WriteLine(Jobs.Json(m));
+            log.WriteLine(line);
             if(state!="Done"||Status.Good%64==0)log.Flush();
         }
     }
@@ -162,26 +149,27 @@ sealed class TransferEngine {
         }
     }
 
-    void Scan(string path,string target,int depth){
+    void Scan(string path,string target,int depth,FileSystemInfo info=null,bool fresh=false){
         Check();
         if(!inputs.Add(path))return;
         var m=new Mark{Source=path,Dest=target};
         try{
             if(depth>128)throw new IOException("Directory depth limit");
-            var f=new FileInfo(path);
+            var f=info??new FileInfo(path);
             var attr=f.Attributes;
             if((attr&FileAttributes.ReparsePoint)!=0){
                 Record(m,"Skipped","Reparse point");Status.Skipped++;return;
             }
             if((attr&FileAttributes.Directory)!=0){
-                if(File.Exists(target))target=Unique(target);
+                if(reserved.Contains(target)||File.Exists(target))target=Unique(target);
                 Guard.CheckLinks(target);
-                if(!Directory.Exists(target)){Destination();Directory.CreateDirectory(target);}
-                foreach(string child in Directory.EnumerateFileSystemEntries(path))
-                    Scan(child,Path.Combine(target,Path.GetFileName(child)),depth+1);
+                bool created=!Directory.Exists(target);
+                if(created){Destination();Directory.CreateDirectory(target);}
+                foreach(var child in new DirectoryInfo(path).EnumerateFileSystemInfos())
+                    Scan(child.FullName,Path.Combine(target,child.Name),depth+1,child,created);
                 return;
             }
-            m.Modified=f.LastWriteTimeUtc.Ticks;m.Size=f.Length;
+            m.Modified=f.LastWriteTimeUtc.Ticks;m.Size=((FileInfo)f).Length;
             Status.Count++;
             if(Status.Count%64==0)Status.Current=path;
             if(fat&&m.Size>uint.MaxValue)throw new IOException(T("File too large for FAT32","文件超过 FAT32 上限"));
@@ -204,9 +192,10 @@ sealed class TransferEngine {
                 }
             }
             if(m.Part==null){
-                m.Dest=Unique(target);
+                // No speculative probes in a newly created directory. Publication still
+                // uses an exclusive rename; a concurrent name collision is retried.
+                m.Dest=fresh&&reserved.Add(target)?target:Unique(target);
                 m.Part=m.Dest+"."+job.Id+".partial";
-                while(File.Exists(m.Part))m.Part=m.Dest+"."+Guid.NewGuid().ToString("N")+".partial";
             }
             queue.Add(m);Status.Total+=m.Size;
         }catch(Exception ex)when(ex is IOException||ex is UnauthorizedAccessException){
@@ -243,7 +232,9 @@ sealed class TransferEngine {
             if(!Directory.Exists(s)&&!File.Exists(s))throw new IOException("Source unavailable / 来源不可用: "+s);
         }
         foreach(string drive in roots.Select(Root).Distinct())max=Math.Min(max,Limit(drive,Root(dest)));
-        Status.Workers=Math.Min(2,max);
+        int start=max==8?8:Math.Min(2,max);
+        if(job.WorkerLimit>0)max=Math.Min(max,job.WorkerLimit);
+        Status.Workers=Math.Min(start,max);
         var driveInfo=new DriveInfo(Root(dest));fat=driveInfo.DriveFormat=="FAT32";
         Status.Free=driveInfo.AvailableFreeSpace;
         job.State="Scanning";Jobs.Save(job);
@@ -265,11 +256,11 @@ sealed class TransferEngine {
             }
         }
         try{
-            using(log=new StreamWriter(new FileStream(journal,FileMode.Append,FileAccess.Write,FileShare.Read),new UTF8Encoding(false))){
+            using(log=new StreamWriter(new FileStream(journal,FileMode.Append,FileAccess.Write,FileShare.Read,65536),new UTF8Encoding(false),32768)){
                 log.WriteLine();
                 foreach(var p in roots){
                     string output=Path.Combine(dest,Path.GetFileName(p));
-                    if(roots.Any(other=>Under(other,output)||Under(output,other))&&Directory.Exists(p))
+                    if(Directory.Exists(p)&&roots.Any(other=>Under(other,output)||Under(output,other)))
                         throw new IOException(T("Input and output trees overlap.","输入和输出目录重叠。"));
                     Scan(p,output,0);
                 }
@@ -277,23 +268,7 @@ sealed class TransferEngine {
                 long required=queue.Sum(m=>m.Size-Math.Max(0,Math.Min(m.Size,m.Offset)));
                 if(required>Status.Free)throw new NoSpace();
                 if(stop!=null)throw new OperationCanceledException();
-                foreach(var group in queue.GroupBy(m=>m.Size>=64*MiB)){
-                    if(group.Key){
-                        foreach(var m in group){Check();ProcessOne(m).GetAwaiter().GetResult();}
-                    }else{
-                        var pending=new List<Task>();
-                        foreach(var m in group){
-                            while(pending.Count>=Status.Workers){
-                                var finished=Task.WhenAny(pending).GetAwaiter().GetResult();
-                                pending.Remove(finished);finished.GetAwaiter().GetResult();Tune();
-                            }
-                            if(stop!=null)break;
-                            if(max==1)ProcessOne(m).GetAwaiter().GetResult();
-                            else pending.Add(Task.Run(()=>ProcessOne(m)));
-                        }
-                        Task.WhenAll(pending).GetAwaiter().GetResult();
-                    }
-                }
+                Dispatch();
             }
         }catch(OperationCanceledException){stop=stop??"pause";}
         catch(Exception ex)when(ex is IOException||ex is UnauthorizedAccessException){
@@ -301,6 +276,30 @@ sealed class TransferEngine {
         }
         Status.Phase=stop=="cancel"?"Cancelled":stop!=null?"Paused":Status.Failed+Status.Skipped>0?"Issues":"Completed";
         job.State=Status.Phase;Jobs.Save(job);
+    }
+    void Dispatch(){
+        // Avoid competing with the sequential stream for queue depth.
+        // Reuse bounded lanes for the small batch, then run one large file at a time.
+        var large=queue.Where(m=>m.Size>=64*MiB).ToArray();
+        var files=queue.Where(m=>m.Size<64*MiB).ToArray();
+        int index=-1;
+        int lanes=Math.Min(max,files.Length);
+        var tasks=Enumerable.Range(0,lanes).Select(lane=>Task.Factory.StartNew(()=>{
+            while(stop==null&&Volatile.Read(ref index)<files.Length-1){
+                if(lane>=Volatile.Read(ref Status.Workers)){Thread.Sleep(25);continue;}
+                int i=Interlocked.Increment(ref index);
+                if(i>=files.Length)break;
+                ProcessOne(files[i]).GetAwaiter().GetResult();
+                if(lane==0)Tune();
+            }
+        },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default)).ToArray();
+        Task.WhenAll(tasks).GetAwaiter().GetResult();
+        // A caller may have a Windows Forms synchronization context. Never
+        // block it waiting for an async file continuation posted back to it.
+        if(large.Length!=0)Task.Run(()=>CopyLarge(large)).GetAwaiter().GetResult();
+    }
+    void CopyLarge(Mark[] files){
+        foreach(var m in files){Check();ProcessOne(m).GetAwaiter().GetResult();}
     }
     void Tune(){
         long now=clock.ElapsedMilliseconds;
@@ -354,16 +353,19 @@ sealed class TransferEngine {
         if(Root(dest)!=system||job.Protected.Length>0)Destination();
         if(Root(m.Source)!=system&&Identity(Root(m.Source))!=job.Volumes[Root(m.Source)])throw new Gone("Source changed / 源盘已更换");
         Guard.CheckLinks(Path.GetDirectoryName(m.Dest));
-        if(m.Size<MiB&&!job.Verify){
-            if(File.Exists(m.Part))m.Part=m.Dest+"."+Guid.NewGuid().ToString("N")+".partial";
+        if(m.Size<Block&&!job.Verify){
             using(var input=new FileStream(m.Source,FileMode.Open,FileAccess.Read,FileShare.Read,1)){
-                if(input.Length!=m.Size||File.GetLastWriteTimeUtc(m.Source).Ticks!=m.Modified)throw new IOException("Source changed / 来源已变更");
-                File.Copy(m.Source,m.Part,false);
+                if(input.Length!=m.Size||Native.Modified(input)!=m.Modified)throw new IOException("Source changed / 来源已变更");
+                try{File.Copy(m.Source,m.Part,false);}
+                catch(IOException e)when((e.HResult&65535)==80||(e.HResult&65535)==183){
+                    m.Part=m.Dest+"."+Guid.NewGuid().ToString("N")+".partial";
+                    File.Copy(m.Source,m.Part,false);
+                }
             }
             Check(m.Source);
             if(new FileInfo(m.Part).Length!=m.Size)throw new IOException("Size mismatch");
             Interlocked.Add(ref Status.Traffic,m.Size);
-            File.Move(m.Part,m.Dest);
+            Publish(m);
             return;
         }
         int size=m.Size<64*MiB?MiB:4*MiB;
@@ -373,7 +375,7 @@ sealed class TransferEngine {
         try{
             using(var input=new FileStream(m.Source,FileMode.Open,FileAccess.Read,FileShare.Read,1,FileOptions.Asynchronous|FileOptions.SequentialScan))
             using(var hash=job.Verify?SHA256.Create():null){
-                if(input.Length!=m.Size||File.GetLastWriteTimeUtc(m.Source).Ticks!=m.Modified)throw new IOException("Source changed / 来源已变更");
+                if(input.Length!=m.Size||Native.Modified(input)!=m.Modified)throw new IOException("Source changed / 来源已变更");
                 FileStream output=null;
                 if(m.Offset>=Block&&m.Offset<=m.Size&&m.Offset%Block==0&&File.Exists(m.Part)){
                     Guard.CheckLinks(m.Part);
@@ -401,7 +403,10 @@ sealed class TransferEngine {
                     input.Position=0;hash?.Initialize();
                     if(File.Exists(m.Part))m.Part=m.Dest+"."+Guid.NewGuid().ToString("N")+".partial";
                     output=new FileStream(m.Part,FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.Asynchronous|FileOptions.SequentialScan);
-                    using(output)await Pump(input,output,m,hash,a,b);
+                    using(output){
+                        if(m.Size>=64*MiB&&Guard.Room(m.Part,m.Size,Block))Native.Reserve(output,m.Size);
+                        await Pump(input,output,m,hash,a,b);
+                    }
                 }
                 Check(m.Source);
                 if(new FileInfo(m.Part).Length!=m.Size)throw new IOException("Size mismatch / 大小不匹配");
@@ -418,12 +423,16 @@ sealed class TransferEngine {
                 }
                 Check(m.Source);
                 File.SetLastWriteTimeUtc(m.Part,new DateTime(m.Modified,DateTimeKind.Utc));
-                lock(gate){
-                    if(File.Exists(m.Dest)||Directory.Exists(m.Dest))m.Dest=Unique(m.Dest);
-                    File.Move(m.Part,m.Dest);
-                }
+                Publish(m);
             }
         }finally{buffers.Add(a);buffers.Add(b);}
+    }
+    void Publish(Mark m){
+        try{File.Move(m.Part,m.Dest);}
+        catch(IOException)when(File.Exists(m.Dest)||Directory.Exists(m.Dest)){
+            m.Dest=Unique(m.Dest);
+            File.Move(m.Part,m.Dest);
+        }
     }
     async Task Pump(FileStream input,FileStream output,Mark m,SHA256 hash,byte[] a,byte[] b){
         long offset=input.Position;

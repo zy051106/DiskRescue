@@ -1,6 +1,6 @@
 # DiskRescue
 
-**Windows x64 · 1.3.0-beta · Apache-2.0 · by zy051106** | [简体中文](README.zh-CN.md)
+**Windows x64 · 1.3.1-beta · Apache-2.0 · by zy051106** | [简体中文](README.zh-CN.md)
 
 Copy files between healthy local disks, recover exFAT media read-only, or inspect existing copies offline. No sign-in or cloud upload.
 

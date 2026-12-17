@@ -16,8 +16,45 @@ static class TransferTests {
         worker.Run();
         return worker.Status;
     }
+    static void Batch(string dir){
+        using(var f=File.Create(Path.Combine(dir,"allocated.tmp"))){
+            Native.Reserve(f,64L*1048576);
+            Assert(f.Length==0,"optional preallocation never changes resume length");
+        }
+        var src=Directory.CreateDirectory(Path.Combine(dir,"batch")).FullName;
+        var dst=Directory.CreateDirectory(Path.Combine(dir,"batch-out")).FullName;
+        for(int i=0;i<160;i++)File.WriteAllText(Path.Combine(src,"文件-"+i+".txt"),new string('x',i)+i);
+        var data=new byte[4*1048576];
+        new Random(987).NextBytes(data);
+        File.WriteAllBytes(Path.Combine(src,"medium.bin"),data);
+        var req=new TransferRequest{Inputs=new[]{src,src,Path.Combine(src,"medium.bin")},Target=dst,WorkerLimit=4};
+        var p=Run(req);
+        Assert(p.Workers>=1&&p.Workers<=4,"worker cap cannot exceed requested limit");
+        var items=File.ReadLines(Jobs.PathFor(req.Id)+".jsonl").Where(s=>s.Length>0).Select(Jobs.Parse<Mark>).ToArray();
+        Assert(p.Phase=="Completed"&&p.Good==161&&p.Total==p.Bytes&&p.Bytes==p.Traffic&&
+            items.Length==161&&items.All(m=>m.Status=="Done")&&items.Select(m=>m.Dest).Distinct().Count()==161,
+            "mixed batch: exact progress and one readable log entry per unique source");
+        Assert(items.All(m=>Hash(m.Source)==Hash(m.Dest)&&File.GetLastWriteTimeUtc(m.Source)==File.GetLastWriteTimeUtc(m.Dest))&&
+            Directory.GetFiles(dst,"*.partial",SearchOption.AllDirectories).Length==0,
+            "mixed batch: hashes, timestamps and clean publication");
+        Assert(Run(req).Traffic==0,"mixed batch: restart skips all completed copies");
+        var alt=Path.Combine(dst,"medium.bin");
+        var second=new TransferRequest{Inputs=new[]{Path.Combine(src,"medium.bin")},Target=dst};
+        var part=alt+"."+second.Id+".partial";
+        File.WriteAllText(part,"unrelated");
+        Assert(Run(second).Good==1&&File.ReadAllText(part)=="unrelated"&&Hash(alt)==Hash(second.Inputs[0]),
+            "native fast path never replaces an existing partial");
+        var big=Path.Combine(src,"blocks.bin");
+        using(var f=File.Create(big))for(int i=0;i<16;i++)f.Write(data,0,data.Length);
+        var bigJob=new TransferRequest{Inputs=new[]{big},Target=dst};
+        var status=Run(bigJob);
+        Assert(status.Good==1&&status.Bytes==64L*1048576&&Hash(big)==Hash(Path.Combine(dst,"blocks.bin"))&&
+            File.ReadLines(Jobs.PathFor(bigJob.Id)+".jsonl").Count(s=>s.Contains("Checkpoint"))==4,
+            "64 MiB copy: hash matches with four durable journal checkpoints");
+    }
     public static void All(string dir,MemoryDisk disk,ExFat fs){
         Jobs.Home=Path.Combine(dir,"jobs");
+        Batch(dir);
         var source=Directory.CreateDirectory(Path.Combine(dir,"课程")).FullName;
         var dest=Directory.CreateDirectory(Path.Combine(dir,"out")).FullName;
         var nested=Directory.CreateDirectory(Path.Combine(source,"sub")).FullName;

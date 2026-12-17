@@ -96,6 +96,33 @@ static class Native {
         if(!DeviceIoControl(h,code,IntPtr.Zero,0,b,len,out n,IntPtr.Zero))throw new Win32Exception(Marshal.GetLastWin32Error());
         if(n<8)throw new IOException("Missing disk information");return b;
     }
+    // Query the mounted volume, not the physical disk (no elevation).
+    // StorageDeviceSeekPenaltyProperty, DEVICE_SEEK_PENALTY_DESCRIPTOR.
+    public static bool? SeekPenalty(string root){
+        using(var h=Open(@"\\.\"+root.Substring(0,2),0)){
+            var request=new byte[12];request[0]=7;
+            var result=new byte[12];
+            if(!StorageQuery(h,0x2d1400,request,request.Length,result,result.Length,out int n,IntPtr.Zero)||n<9)return null;
+            return result[8]!=0;
+        }
+    }
+    [DllImport("kernel32.dll",EntryPoint="DeviceIoControl",SetLastError=true)]
+    static extern bool StorageQuery(SafeFileHandle handle,uint code,byte[] query,int size,byte[] result,int capacity,out int n,IntPtr overlapped);
+    // FileAllocationInfo reserves clusters without extending the logical file.
+    // Unsupported filesystems can grow normally. Never use SetLength here:
+    // resume treats the visible length as data that must be verified.
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool SetFileInformationByHandle(SafeFileHandle handle,int kind,ref long size,uint length);
+    public static void Reserve(FileStream file,long size){
+        SetFileInformationByHandle(file.SafeFileHandle,5,ref size,8);
+    }
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool GetFileTime(SafeFileHandle handle,IntPtr created,IntPtr accessed,out long modified);
+    public static long Modified(FileStream file){
+        if(!GetFileTime(file.SafeFileHandle,IntPtr.Zero,IntPtr.Zero,out long time))
+            throw new IOException("Cannot read source timestamp");
+        return DateTime.FromFileTimeUtc(time).Ticks;
+    }
     public static int Number(string root){
         using(var h=Open(@"\\.\"+root.Substring(0,2),0)){
             var ext=Query(h,0x560000,65536);

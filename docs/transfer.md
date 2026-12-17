@@ -12,7 +12,11 @@ Large files checkpoint every 16 MiB. On resume, compare partial content against 
 
 **Slow devices.** The UI updates every 250 ms. A stall notice after 10 seconds and options after 30 seconds do not mean a hardware write has stopped. Pause waits for pending I/O. Do not unplug while writes are pending. The session blocks destination disks already opened through Data Recovery, by disk number. This is not a system-wide lock. A device that repeatedly disappears needs diagnosis.
 
+**Scheduling.** Fast Copy uses Windows file copying below 16 MiB. At 16 MiB and above, and for Verified Copy, the worker streams data and tracks checkpoints. Files of 64 MiB or more run one at a time and may request disk space in advance. For smaller files the worker starts up to eight lanes on low-seek-cost fixed drives. Transfers between volumes involving removable drives start at two and can grow to four. Unknown fixed drives and same-volume removable transfers use one. These are ceilings, not throughput guarantees.
+
 ## 操作提示
+
+快速模式下，小于 16 MiB 的文件由 Windows 原生复制；更大文件及完整校验模式采用分块传输。单个文件达到 64 MiB 时按顺序处理，并在空间允许时尝试提前申请空间。并发由设备情况自动调节，最高 8 路。
 
 仅支持正常挂载的本地文件夹、硬盘和 U 盘。不能选择盘符根目录、网络共享、目录链接或来源内部的目标目录。传输不删除原件，不修改扩展名。同名目录合并，同名文件编号保留。FAT32 目标遇到 4 GiB 及以上文件会报错。重要内容勾选完整校验；快速模式不保证内容相同。
 

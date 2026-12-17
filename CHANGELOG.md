@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.1-beta — File Transfer performance
+
+- Reuse directory metadata and worker lanes, and serialize transfer records outside the shared write lock.
+- Start parallel work on low-seek-cost volumes without a WMI inventory. Keep conservative limits for unknown devices.
+- Extend native Fast Copy below 16 MiB, preserve exclusive output publication, and request allocation without extending file length for fresh large copies when space permits.
+- Add mixed batch, hash, collision, journal and preallocation regression tests. See [measurements and limitations](docs/performance.md).
+
 ## 1.3.0-beta — File Transfer
 
 - English-first workspace with a persisted language choice and separate transfer and recovery screens.
