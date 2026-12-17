@@ -75,6 +75,62 @@ sealed class Usb {
     }
 }
 static class Native {
+    [StructLayout(LayoutKind.Sequential)]
+    struct HandleInfo {
+        public uint Attributes,CreatedLow,CreatedHigh,AccessLow,AccessHigh,WriteLow,WriteHigh;
+        public uint Volume,SizeHigh,SizeLow,Links,IndexHigh,IndexLow;
+    }
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool GetFileInformationByHandle(SafeFileHandle handle,out HandleInfo info);
+    const uint OpenExisting=3,OpenReparse=0x200000,BackupSemantics=0x2000000;
+    // Keep a read lock throughout the copy, including metadata validation.
+    public static SafeFileHandle ReadLocked(string path,long length,long modified){
+        var h=CreateFileW(path,0x80000000,1,IntPtr.Zero,OpenExisting,OpenReparse,IntPtr.Zero);
+        if(h.IsInvalid){
+            int code=Marshal.GetLastWin32Error();h.Dispose();
+            throw new IOException(new Win32Exception(code).Message,unchecked((int)0x80070000)|code);
+        }
+        if(GetFileInformationByHandle(h,out HandleInfo i)&&
+           (i.Attributes&(uint)(FileAttributes.Directory|FileAttributes.ReparsePoint))==0&&
+           ((long)i.SizeHigh<<32|i.SizeLow)==length&&
+           ((long)i.WriteHigh<<32|i.WriteLow)==modified-DateTime.FromFileTimeUtc(0).Ticks){
+            return h;
+        }
+        h.Dispose();
+        throw new IOException("Source changed / 来源已变更");
+    }
+    [DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)]
+    static extern bool CopyFileW(string source,string dest,bool failIfExists);
+    public static void CopyNew(string source,string dest){
+        if(CopyFileW(source,dest,true))return;
+        int code=Marshal.GetLastWin32Error();
+        throw new IOException(new Win32Exception(code).Message,unchecked((int)0x80070000)|code);
+    }
+    // Pin existing directories from root to leaf without following links.
+    // If any lock is unavailable retain the original per-file checks.
+    public static IDisposable PinDirectory(string path){
+        var pins=new DirectoryPins();
+        try{
+            var parents=new Stack<string>();
+            // Absolute drive roots are checked by the volume guard. Do not
+            // restrict directory opens on the root of the whole drive.
+            for(var d=new DirectoryInfo(path);d.Parent!=null;d=d.Parent)parents.Push(d.FullName);
+            if(parents.Count==0)return null;
+            foreach(string dir in parents){
+                // FILE_LIST_DIRECTORY participates in Windows share checks;
+                // a metadata-only handle would still allow rename.
+                var h=CreateFileW(dir,0x81,1,IntPtr.Zero,OpenExisting,OpenReparse|BackupSemantics,IntPtr.Zero);
+                pins.Add(h);
+                if(h.IsInvalid||!GetFileInformationByHandle(h,out HandleInfo i)){pins.Dispose();return null;}
+                if((i.Attributes&(uint)(FileAttributes.Directory|FileAttributes.ReparsePoint))!=(uint)FileAttributes.Directory)
+                    throw new IOException("Unsafe directory / 不安全的目录");
+            }
+            return pins;
+        }catch{pins.Dispose();throw;}
+    }
+    sealed class DirectoryPins:List<SafeFileHandle>,IDisposable {
+        public void Dispose(){foreach(var h in this)h.Dispose();}
+    }
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
     static extern SafeFileHandle CreateFileW(string name,uint access,uint share,IntPtr sa,uint disposition,uint flags,IntPtr template);
     [DllImport("kernel32.dll",SetLastError=true)]

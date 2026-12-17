@@ -1,3 +1,26 @@
+# File Transfer and startup · 1.3.3-beta
+
+Windows x64, 2026-12-17. Same system volume, synthetic 4–256 KiB files with distinct file IDs in their content. Each tool runs in a new process, with an empty destination. Order rotates (new, Robocopy, previous; then Robocopy, previous, new; then previous, new, Robocopy). Fast Copy includes job logging and size checks. Robocopy /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP /MT:8. Times include startup and scanning, exclude creation, output count/size checks and cleanup. No cache flush, physical USB or Explorer measurements.
+
+| Workload | 1.3.3-beta seconds | 1.3.2-beta seconds | Robocopy seconds |
+|---|---|---|---|
+| 10,000 folder | 56.745 / 11.933 / 8.927 | 15.765 / 14.840 / 12.850 | 16.696 / 13.358 / 9.309 |
+| Median | 11.933 | 14.840 | 13.358 |
+| 1,280 folder | 4.413 / 1.581 / 1.546 / 1.487 / 1.425 | 2.044 / 2.098 / 2.058 / 1.897 / 1.770 | 1.274 / 1.116 / 1.389 / 1.292 / 1.328 |
+| Median | 1.546 | 2.044 | 1.292 |
+| 1,280 individually selected | 8.160 / 2.861 / 2.915 | 3.902 / 4.979 / 3.826 | 1.122 / 1.306 / 1.102 |
+| Median | 2.915 | 3.902 | 1.122 |
+
+The 10,000-file median beat /MT:8, but the first pass was much worse (56.070 s in the copy phase). Robocopy won every 1,280-file round. The explicit-selection benchmark sends all paths to DiskRescue but Robocopy gets the equivalent entire directory. The first tool to read a new dataset may be disadvantaged. In a separate single run per tool, each with newly generated 1,280 files, Robocopy took 1.086 s, previous 6.788 s and new 6.277 s. No consistent win or cold-start guarantee. First progress for the 10,000-file runs: 279 / 258 / 237 ms; scan: 180 / 182 / 180 ms; final batch publication: 170 / 114 / 144 ms.
+
+Startup probe: fresh .NET Framework process to initial form refresh, isolated history, five alternating launches per version. Empty history, old 460/473/366/357/379 ms vs new 340/405/380/357/346 ms (medians 379 → 357 ms). 100 jobs, old 1621/321/411/344/435 ms vs new 369/353/270/267/245 ms (411 → 270 ms). History loads asynchronously; this is not time to history completion or an OS cold boot.
+
+Reproduce: place the previous EXE under build/baseline-132. Run ./scripts/startup.ps1 and ./scripts/benchmark.ps1 -Case Small -Baseline -RoboThreads 8. Use -Case SmallSample -Rounds 5 for folder and -Case SmallSample -SelectFiles for individual selection. -FirstOnly DiskRescue, Previous or Robocopy runs one tool on a fresh fixture. -Audit adds post-run SHA-256 comparison. These final timings check output counts and total bytes; separate regression tests check hashes. A development run audited 11,520 outputs before the final directory-lock changes.
+
+一万文件中位时间比旧版少约 20%，比 Robocopy 八线程少约 11%，但首轮显著较慢。1,280 文件的两种方式均未超过 Robocopy。首页历史记录改为异步读取；启动测试计到界面首次刷新。以上不代表 U 盘实测。
+
+---
+
 # File Transfer benchmarks · 1.3.2-beta
 
 2026-12-17, local Windows x64, same-volume temporary folders, fresh destination per run. Three rounds per scenario; order rotated (new / Robocopy / old, then Robocopy / old / new, then old / new / Robocopy). Fast Copy vs Robocopy /MT:8 /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP. Time in seconds includes startup, scanning and copy completion; excludes generation, cleanup and the independent SHA-256 audit of every output. All 16,317 output files across both workloads and all three programs passed. Fast Copy itself checks sizes; use Verified Copy for content verification.

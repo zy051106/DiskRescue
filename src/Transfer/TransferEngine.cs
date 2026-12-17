@@ -22,6 +22,7 @@ sealed class TransferRequest {
     public string State="Ready";
 }
 sealed class TransferProgress {
+    public long ScanMs,CopyMs,PublishMs;
     public long Bytes,Total,Traffic,Free,InFlight,Activity;
     public int Good,Failed,Skipped,Count,Workers;
     public string Phase="Scanning",Current="",Note="";
@@ -72,6 +73,7 @@ sealed class TransferEngine {
     readonly HashSet<string> inputs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     readonly List<Mark> queue=new List<Mark>();
     string stage,finalFolder;
+    bool pinned,systemBatch;
     readonly List<KeyValuePair<Mark,string>> ready=new List<KeyValuePair<Mark,string>>();
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
     static extern bool CreateDirectoryW(string path,IntPtr security);
@@ -240,13 +242,32 @@ sealed class TransferEngine {
         if(!Directory.Exists(dest)||job.Inputs==null||job.Inputs.Length==0)throw new IOException("Select a source and existing destination / 请选择来源和现有目标目录");
         Bind(dest);Destination();
         var roots=job.Inputs.Select(Normalize).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // One validation of a shared parent only while its directory chain
+        // is held open. Individual leaves still get checked at scan and copy.
+        string parent=Path.GetDirectoryName(roots[0]);
+        if(roots.Count>=64&&parent!=null&&!Under(dest,parent)&&Root(parent)==system&&
+            roots.All(p=>string.Equals(Path.GetDirectoryName(p),parent,StringComparison.OrdinalIgnoreCase)&&File.Exists(p))){
+            Guard.Target(parent,-1);
+            using(var pins=Native.PinDirectory(parent)){
+                if(pins!=null){
+                    Bind(parent);
+                    RunChecked(roots,true);
+                    return;
+                }
+            }
+        }
+        RunChecked(roots,false);
+    }
+    void RunChecked(List<string> roots,bool flatSelection){
         foreach(var s in roots){
-            Guard.Target(s,-1);Bind(s);
+            if(!flatSelection){Guard.Target(s,-1);Bind(s);}
+            else if((File.GetAttributes(s)&(FileAttributes.ReparsePoint|FileAttributes.Directory))!=0)
+                throw new IOException("Invalid file selection / 无效的文件选择");
             if(Under(dest,s)||Under(Jobs.Home,s)||Under(dest,Jobs.Home)||s.Length==3||
                 job.Volumes[Root(s)]==job.Volumes[Root(dest)]&&Root(s)!=Root(dest)||
                 Under(Path.Combine(dest,Path.GetFileName(s)),s)&&Directory.Exists(s))
                 throw new IOException(T("Select a folder outside the source and job store; disk roots are not supported.","请选择源目录和任务库以外的目录，不支持整个盘符。"));
-            if(!Directory.Exists(s)&&!File.Exists(s))throw new IOException("Source unavailable / 来源不可用: "+s);
+            if(!flatSelection&&!Directory.Exists(s)&&!File.Exists(s))throw new IOException("Source unavailable / 来源不可用: "+s);
         }
         foreach(string drive in roots.Select(Root).Distinct())max=Math.Min(max,Limit(drive,Root(dest)));
         int start=max==8?8:Math.Min(2,max);
@@ -275,13 +296,20 @@ sealed class TransferEngine {
         try{
             using(log=new StreamWriter(new FileStream(journal,FileMode.Append,FileAccess.Write,FileShare.Read,65536),new UTF8Encoding(false),32768)){
                 log.WriteLine();
+                // Empty destinations have no pre-existing conflicts. Keep the
+                // exclusive final rename and retry late collisions as usual.
+                bool empty=false;
+                if(flatSelection){
+                    try{empty=!Directory.EnumerateFileSystemEntries(dest).Any();}
+                    catch(UnauthorizedAccessException){} // write-only folder: use individual checks
+                }
                 foreach(var p in roots){
                     string output=Path.Combine(dest,Path.GetFileName(p));
                     if(Directory.Exists(p)&&roots.Any(other=>Under(other,output)||Under(output,other)))
                         throw new IOException(T("Input and output trees overlap.","输入和输出目录重叠。"));
-                    Scan(p,output,0);
+                    Scan(p,output,0,null,empty);
                 }
-                log.Flush();Status.Phase="Copying";
+                log.Flush();Status.ScanMs=clock.ElapsedMilliseconds;Status.Phase="Copying";
                 long required=queue.Sum(m=>m.Size-Math.Max(0,Math.Min(m.Size,m.Offset)));
                 if(required>Status.Free)throw new NoSpace();
                 if(stop!=null)throw new OperationCanceledException();
@@ -292,7 +320,10 @@ sealed class TransferEngine {
                     if(CreateDirectoryW(temp,IntPtr.Zero))stage=temp;
                     else Directory.CreateDirectory(finalFolder);
                 }
+                // Never pin the final directory: Windows must open it for
+                // write access to publish each completed partial.
                 Dispatch();
+                Status.CopyMs=clock.ElapsedMilliseconds-Status.ScanMs-Status.PublishMs;
             }
         }catch(OperationCanceledException){stop=stop??"pause";}
         catch(Exception ex)when(ex is IOException||ex is UnauthorizedAccessException){
@@ -303,8 +334,15 @@ sealed class TransferEngine {
     }
     void Dispatch(){
         if(stage!=null){
-            RunLanes(queue.Where(m=>m.Size<Block).ToArray());
+            systemBatch=Root(dest)==system&&job.Protected.Length==0&&Root(job.Inputs[0])==system;
+            using(var pins=Native.PinDirectory(stage)){
+                pinned=pins!=null;
+                try{RunLanes(queue.Where(m=>m.Size<Block).ToArray());}
+                finally{pinned=false;}
+            }
+            long before=clock.ElapsedMilliseconds;
             PublishBatch();
+            Status.PublishMs=clock.ElapsedMilliseconds-before;
             stage=null;
             if(stop!=null)return;
             queue.RemoveAll(m=>m.Size<Block);
@@ -395,7 +433,7 @@ sealed class TransferEngine {
                         // Encode concurrently, but commit records only after publication.
                         var part=m.Part;
                         m.Part=null;m.Status="Done";m.Message="";
-                        string line=Jobs.Json(m);
+                        string line=DoneLine(m);
                         m.Part=part;
                         lock(ready)ready.Add(new KeyValuePair<Mark,string>(m,line));
                         Interlocked.Add(ref Status.InFlight,m.Size);
@@ -424,6 +462,14 @@ sealed class TransferEngine {
         }
     }
 
+    // Fixed journal schema for successful fast copies. Use the full serializer
+    // for unusual path characters. The reader also accepts older records.
+    static string DoneLine(Mark m){
+        if(m.Source.Any(c=>c<' '||c=='"')||m.Dest.Any(c=>c<' '||c=='"'))return Jobs.Json(m);
+        return "{\"Source\":\""+m.Source.Replace("\\","\\\\")+"\",\"Dest\":\""+m.Dest.Replace("\\","\\\\")+
+            "\",\"Size\":"+m.Size.ToString(System.Globalization.CultureInfo.InvariantCulture)+
+            ",\"Modified\":"+m.Modified.ToString(System.Globalization.CultureInfo.InvariantCulture)+",\"Status\":\"Done\"}";
+    }
     static void Fill(Stream f,byte[] buffer,int n){
         int done=0;
         while(done<n){
@@ -432,14 +478,15 @@ sealed class TransferEngine {
         }
     }
     async Task Copy(Mark m){
-        if(Root(dest)!=system||job.Protected.Length>0)Destination();
-        if(Root(m.Source)!=system&&Identity(Root(m.Source))!=job.Volumes[Root(m.Source)])throw new Gone("Source changed / 源盘已更换");
-        Guard.CheckLinks(stage??Path.GetDirectoryName(m.Dest));
+        if(stage==null||!systemBatch){
+            if(Root(dest)!=system||job.Protected.Length>0)Destination();
+            if(Root(m.Source)!=system&&Identity(Root(m.Source))!=job.Volumes[Root(m.Source)])throw new Gone("Source changed / 源盘已更换");
+        }
+        if(!pinned)Guard.CheckLinks(stage??Path.GetDirectoryName(m.Dest));
         if(m.Size<Block&&!job.Verify){
             if(stage!=null)m.Part=Path.Combine(stage,Path.GetFileName(m.Dest));
-            using(var input=new FileStream(m.Source,FileMode.Open,FileAccess.Read,FileShare.Read,1)){
-                if(input.Length!=m.Size||Native.Modified(input)!=m.Modified)throw new IOException("Source changed / 来源已变更");
-                try{File.Copy(m.Source,m.Part,false);}
+            using(var input=Native.ReadLocked(m.Source,m.Size,m.Modified)){
+                try{Native.CopyNew(m.Source,m.Part);}
                 catch(IOException e)when(stage==null&&((e.HResult&65535)==80||(e.HResult&65535)==183)){
                     m.Part=m.Dest+"."+Guid.NewGuid().ToString("N")+".partial";
                     File.Copy(m.Source,m.Part,false);

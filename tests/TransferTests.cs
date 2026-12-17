@@ -62,6 +62,12 @@ static class TransferTests {
         var larger=Path.Combine(src,"data.bin");
         File.WriteAllBytes(larger,new byte[2*1048576]);
         var originals=Directory.GetFiles(src).ToDictionary(f=>f,Hash);
+        var direct=Directory.CreateDirectory(Path.Combine(dir,"direct-out")).FullName;
+        var many=new TransferRequest{Inputs=files,Target=direct};
+        var directResult=Run(many);
+        Assert(directResult.Good==files.Length&&directResult.Phase=="Completed"&&
+            Directory.GetFiles(direct).Length==files.Length&&files.All(f=>Hash(Path.Combine(direct,Path.GetFileName(f)))==originals[f]),
+            "explicit multi-selection publishes every file without partials");
         var req=new TransferRequest{Inputs=new[]{src},Target=dst};
         using(var locked=File.Open(files[1],FileMode.Open,FileAccess.Read,FileShare.None)){
             var p=Run(req);
@@ -109,8 +115,48 @@ static class TransferTests {
             File.ReadAllText(existing)=="original destination"&&Directory.GetFiles(output).Length==194,
             "existing directory bypasses batch publication and keeps both sets");
     }
+    static void LockTests(string dir){
+        var inputs=Enumerable.Range(0,10000).Select(i=>@"C:\Synthetic\file"+i).ToArray();
+        var selected=inputs.Take(10).ToList();
+        Shell.AppendUnique(selected,inputs.Concat(inputs.Select(p=>p.ToUpperInvariant())));
+        Assert(selected.SequenceEqual(inputs),"10k selection keeps order and ignores duplicates");
+        var folder=Directory.CreateDirectory(Path.Combine(dir,"locks")).FullName;
+        var file=Path.Combine(folder,"sample.txt");
+        File.WriteAllText(file,"a");
+        var when=File.GetLastWriteTimeUtc(file).Ticks;
+        bool denied=false;
+        using(var h=Native.ReadLocked(file,1,when)){
+            try{using(File.Open(file,FileMode.Open,FileAccess.Write,FileShare.ReadWrite)){}}
+            catch(IOException){denied=true;}
+        }
+        Assert(denied&&File.ReadAllText(file)=="a","fast source handle prevents concurrent writers");
+        denied=false;
+        try{using(Native.ReadLocked(file,1,when-1)){}}
+        catch(IOException){denied=true;}
+        Assert(denied,"fast copy refuses a source changed after scan");
+        using(var pins=Native.PinDirectory(folder)){
+            if(pins!=null){
+                denied=false;
+                try{Directory.Move(folder,Path.Combine(dir,"renamed"));}
+                catch(IOException){denied=true;}
+                catch(UnauthorizedAccessException){denied=true;}
+                Assert(denied&&File.Exists(file),"pinned directory cannot be renamed during copy");
+            }else Console.WriteLine("SKIP  directory pins unavailable; per-file link checks enabled");
+        }
+        var job=new TransferRequest{Inputs=new[]{file},Target=dir};
+        Jobs.Save(job);
+        File.WriteAllText(Jobs.PathFor(Guid.NewGuid().ToString("N")),"bad");
+        Assert(Shell.ReadRecent().Single().Item1.Id==job.Id,"recent list ignores malformed history");
+        var output=Path.Combine(dir,"sample.txt");
+        File.Copy(file,output,false);
+        var old=new Mark{Source=file,Dest=output,Size=1,Modified=when,Status="Done",Message="",Part=null};
+        File.WriteAllText(Jobs.PathFor(job.Id)+".jsonl",Jobs.Json(old));
+        var resume=Run(job);
+        Assert(resume.Good==1&&resume.Traffic==0&&Hash(output)==Hash(file),"legacy full journal records still resume");
+    }
     public static void All(string dir,MemoryDisk disk,ExFat fs){
         Jobs.Home=Path.Combine(dir,"jobs");
+        LockTests(dir);
         FlatBatch(dir);
         Batch(dir);
         var source=Directory.CreateDirectory(Path.Combine(dir,"课程")).FullName;

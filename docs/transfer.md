@@ -18,7 +18,11 @@ Large files checkpoint every 16 MiB. On resume, compare partial content against 
 
 Keep the source until you verify the results. Do not open or modify staging directories. A pause can finish publishing already copied files. A crash or disconnection can leave a staging directory; unpublished files may need to be copied again. Resume uses recorded completions, not untrusted staging contents. Fast Copy cannot detect same-size corruption.
 
+**Large selections (1.3.3-beta).** Selecting the parent folder is usually quicker than selecting every file. It creates a subfolder at the destination, while selecting individual files places them directly in the destination. On eligible local batches DiskRescue can hold directory handles until copying finishes; renaming a locked folder may need to wait. It uses the individual checks if directory locks cannot be obtained. Recent tasks load in the background after the home screen appears.
+
 ## 操作提示
+
+大量小文件建议优先选择整个文件夹（目标下会多一层同名目录）。多选文件会直接放入目标目录。如复制期间文件夹暂时无法改名，请等任务结束。首页显示后会在后台读取最近任务。
 
 1.3.2-beta：低寻道开销的固定盘之间，快速复制单个无子目录的文件夹到新位置，且至少有 64 个小于 1 MiB 的文件时，可将小于 16 MiB 的文件先放进独立的 .dr-编号.partial 临时目录，核对文件名和大小后整批改名。请不要打开或改动临时目录。暂停时会先处理已经复制的部分；意外断电或中断可能留下临时目录，尚未记为完成的文件可能需重传。快速模式无法发现大小不变的内容损坏，重要文件请勾选完整校验。
 

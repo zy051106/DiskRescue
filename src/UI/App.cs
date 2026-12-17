@@ -16,6 +16,10 @@ static class Program {
         if(args.Length==1&&args[0]=="--transfer-worker"){Environment.ExitCode=Jobs.Worker();return;}
         if(args.Length>0&&args[0]=="--pdf-pages"){try{Environment.ExitCode=Render.Worker(args);}catch{Environment.ExitCode=10;}return;}
         if(args.Length>0&&args[0]=="--read-usb"){try{UsbSource.Serve(args);}catch{}return;}
+        StartDesktop();
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void StartDesktop(){
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException+=(o,e)=>MessageBox.Show(e.Exception.Message,"DiskRescue");
@@ -88,7 +92,7 @@ partial class MainWindow:Form {
     }
     void AddRow(TableLayoutPanel layout,int row,Control c){layout.Controls.Add(c,0,row);}
     public MainWindow(){
-        Text="DiskRescue   •   Data Recovery   |   1.3.2-beta   ·   zy051106";Font=normal;BackColor=light;ForeColor=navy;
+        Text="DiskRescue   •   Data Recovery   |   1.3.3-beta   ·   zy051106";Font=normal;BackColor=light;ForeColor=navy;
         StartPosition=FormStartPosition.CenterScreen;MinimumSize=new Size(1060,650);Size=new Size(1270,815);
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;

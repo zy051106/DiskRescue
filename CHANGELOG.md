@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.3-beta — Startup and small files
+
+- Show the workspace before loading recent transfers. Deduplicate large selections in input order and stop obsolete selection scans.
+- Use checked directory handles for eligible batches with per-file fallback, combine metadata queries under the source read lock, and shorten successful fast-copy journal entries.
+- Check late collisions and keep existing files. Verified Copy still rereads the destination. See [timings and limits](docs/performance.md).
+
 ## 1.3.2-beta — Small-file batches
 
 - Fast Copy can stage a flat folder of many small files and publish it with one directory rename after checking names and lengths. Existing folders, Verified Copy and recovery keep their original paths.

@@ -3,8 +3,10 @@ param([ValidateSet('Quick','Small','SmallSample','Medium','Mixed','1GiB','5GiB',
       [string]$From=[IO.Path]::GetTempPath(),[string]$To=[IO.Path]::GetTempPath(),
       [ValidateRange(3,9)][int]$Rounds=3,[switch]$Explorer,[switch]$Verify,[switch]$Baseline,
       [ValidateRange(1,128)][int]$RoboThreads,[switch]$CompareFour,[switch]$Preview,
-      [ValidateSet('130','131')]$BaselineVersion='131',[switch]$Audit)
+      [ValidateSet('130','131','132')]$BaselineVersion='132',[switch]$Audit,[switch]$SelectFiles,
+      [ValidateSet('DiskRescue','Previous','Robocopy')]$FirstOnly)
 $ErrorActionPreference='Stop'
+if($SelectFiles -and $Explorer){throw 'Manual Explorer timing only supports folder mode'}
 $exe=(Resolve-Path "$PSScriptRoot\..\build\DiskRescue.exe").Path
 if($Preview){$exe=(Resolve-Path "$PSScriptRoot\..\build\preview\DiskRescue.exe").Path}
 $token='DiskRescueBench-'+[guid]::NewGuid().ToString('N')
@@ -45,6 +47,7 @@ $rng.NextBytes($buffer)
 $i=0
 foreach($size in $spec){
     $p=Join-Path $src "fixture-$i.bin"
+    [BitConverter]::GetBytes([int]$i).CopyTo($buffer,0)
     $stream=[IO.File]::Open($p,'CreateNew','Write')
     try{
         for($left=$size;$left -gt 0;$left-=$buffer.Length){$stream.Write($buffer,0,[int][Math]::Min([long]$buffer.Length,[long]$left))}
@@ -52,19 +55,24 @@ foreach($size in $spec){
     $i++
 }
 $methods=@('DiskRescue','Robocopy')
+$inputs=if($SelectFiles){([IO.DirectoryInfo]::new($src)).GetFiles().FullName}else{$src}
 $roboOptions=@()
 if($RoboThreads){$roboOptions+="/MT:$RoboThreads"}
 if($CompareFour){$methods+='Capped4'}
-if($Baseline){
+if($Baseline -or $FirstOnly -eq 'Previous'){
     $previous=(Resolve-Path "$PSScriptRoot\..\build\baseline-$BaselineVersion\DiskRescue.exe").Path
     $methods+='Previous'
 }
 if($Explorer){$methods+='Explorer'}
-$results=for($round=0;$round -lt $Rounds;$round++){
+if($FirstOnly){$methods=@($FirstOnly)}
+$passes=if($FirstOnly){1}else{$Rounds}
+$results=for($round=0;$round -lt $passes;$round++){
     for($j=0;$j -lt $methods.Count;$j++){
         $method=$methods[($round+$j)%$methods.Count]
         $toRoot=(New-Item -ItemType Directory -Path (Join-Path $dst "$method-$round")).FullName
         $result=Join-Path $toRoot (Split-Path $src -Leaf)
+        if($SelectFiles){$toRoot=(New-Item -ItemType Directory -Path $result).FullName}
+        $details=''
         $watch=[Diagnostics.Stopwatch]::StartNew()
         if($method -in 'DiskRescue','Previous','Capped4'){
             $program=if($method -eq 'Previous'){$previous}else{$exe}
@@ -76,13 +84,17 @@ $results=for($round=0;$round -lt $Rounds;$round++){
             $start.RedirectStandardOutput=$true
             $start.StandardInputEncoding=[Text.UTF8Encoding]::new($false)
             $worker=[Diagnostics.Process]::Start($start)
-            $request=@{Inputs=@($src);Target=$toRoot;Verify=[bool]$Verify}
+            $request=@{Inputs=@($inputs);Target=$toRoot;Verify=[bool]$Verify}
             if($method -eq 'Capped4'){$request.WorkerLimit=4}
             $worker.StandardInput.WriteLine(($request|ConvertTo-Json -Compress))
             $worker.StandardInput.Flush()
-            $data=$worker.StandardOutput.ReadToEnd()
+            $firstLine=$worker.StandardOutput.ReadLine()
+            $startup=$watch.ElapsedMilliseconds
+            $data=$firstLine+"`n"+$worker.StandardOutput.ReadToEnd()
             $worker.WaitForExit()
-            if($worker.ExitCode -or (($data.Trim() -split '\n')[-1]|ConvertFrom-Json).Phase -ne 'Completed'){throw $data}
+            $final=($data.Trim() -split '\n')[-1]|ConvertFrom-Json
+            if($worker.ExitCode -or $final.Phase -ne 'Completed'){throw "Copy failed: $($final.Phase) $($final.Note)"}
+            $details="firstStatusMs=$startup scanMs=$($final.ScanMs) copyMs=$($final.CopyMs) publishMs=$($final.PublishMs)"
             $worker.Dispose()
         }elseif($method -eq 'Robocopy'){
             & robocopy.exe $src $result /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP @roboOptions | Out-Null
@@ -97,14 +109,21 @@ $results=for($round=0;$round -lt $Rounds;$round++){
         $chargeHash=$Verify -and $method -notin 'DiskRescue','Previous','Capped4'
         if($Audit -or $chargeHash){
             $hashTimer=[Diagnostics.Stopwatch]::StartNew()
-            foreach($file in $files){
-                if((Get-FileHash $file.FullName).Hash -ne (Get-FileHash (Join-Path $src $file.Name)).Hash){throw 'Mismatch'}
-            }
+            $sha=[Security.Cryptography.SHA256]::Create()
+            try{
+                foreach($file in $files){
+                    $original=[IO.File]::OpenRead([IO.Path]::Combine($src,$file.Name))
+                    try{$sourceHash=[Convert]::ToHexString($sha.ComputeHash($original))}finally{$original.Dispose()}
+                    $copy=$file.OpenRead()
+                    try{$copyHash=[Convert]::ToHexString($sha.ComputeHash($copy))}finally{$copy.Dispose()}
+                    if($sourceHash -ne $copyHash){throw "Mismatch: $($file.Name)"}
+                }
+            }finally{$sha.Dispose()}
             if($chargeHash){$seconds+=$hashTimer.Elapsed.TotalSeconds}
         }
         [pscustomobject]@{Method=$method;Round=$round+1;Seconds=$seconds;MiBs=[Math]::Round($total/1MB/$seconds,2)}
         $lanes=if($method -eq 'Robocopy'){$RoboThreads}elseif($method -ne 'Explorer'){(($data.Trim() -split '\n')[-1]|ConvertFrom-Json).Workers}
-        Write-Host "$Case $method $($round+1) $($seconds.ToString('F3')) s lanes=$lanes"
+        Write-Host "$Case $method $($round+1) $($seconds.ToString('F3')) s lanes=$lanes $details"
         if((Resolve-Path -LiteralPath $result).Path -ne $result -or !$result.StartsWith($dst+'\')){throw 'Unsafe path'}
         foreach($file in $files){
             if($file.DirectoryName -ne $result -or $file.Name -notmatch '^fixture-\d+\.bin$' -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected output'}

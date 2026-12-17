@@ -38,11 +38,11 @@ sealed class Shell:Form {
     Process child;
     volatile TransferProgress live;
     long lastTick,lastMoved,lastBytes,lastFiles,lastActivity;
-    int version;
+    volatile int version;
     TransferRequest request;
     readonly List<Control> controls=new List<Control>();
     public Shell(){
-        Text="DiskRescue    /    1.3.2-beta";Font=small;ForeColor=navy;BackColor=light;
+        Text="DiskRescue    /    1.3.3-beta";Font=small;ForeColor=navy;BackColor=light;
         StartPosition=FormStartPosition.CenterScreen;
         AutoScaleMode=AutoScaleMode.None;
         ClientSize=new Size(1040,732);MinimumSize=new Size(800,560);
@@ -102,15 +102,9 @@ sealed class Shell:Form {
         var recents=new ListBox{Left=28,Top=448,Width=962,Height=135,IntegralHeight=false,BorderStyle=BorderStyle.None,ItemHeight=26,HorizontalScrollbar=true};
         p.Controls.Add(recents);
         var jobs=new List<TransferRequest>();
-        if(Directory.Exists(Jobs.Home))foreach(string f in Directory.GetFiles(Jobs.Home,"*.job").OrderByDescending(File.GetLastWriteTimeUtc).Take(100)){
-            try{
-                var j=Jobs.Parse<TransferRequest>(File.ReadAllText(f));
-                if(j?.Inputs==null||j.Inputs.Length==0||Jobs.PathFor(j.Id)!=f)continue;
-                var text=File.GetLastWriteTime(f).ToString("yyyy-MM-dd  HH:mm")+"     "+Local(j.State)+"    "+Path.GetFileName(j.Inputs[0])+"  →  "+Path.GetFileName(j.Target);
-                jobs.Add(j);recents.Items.Add(text);
-            }catch{}
-        }
-        if(jobs.Count==0)recents.Items.Add(T("  No transfers yet.","  尚无传输记录。"));
+        recents.Items.Add(T("  Loading recent transfers…","  正在读取最近传输…"));
+        int generation=version;
+        recents.HandleCreated+=(s,e)=>recents.BeginInvoke(new Action(()=>LoadRecent(recents,jobs,generation)));
         Action resume=()=>{
             if(recents.SelectedIndex<0||jobs.Count==0)return;
             request=jobs[recents.SelectedIndex];selectionId=request.Id;
@@ -120,7 +114,40 @@ sealed class Shell:Form {
         recents.DoubleClick+=(s,e)=>resume();
         B(p,T("Resume / retry selected","继续 / 重试所选任务"),28,600,228,resume);
         B(p,T("Show logs","查看日志"),270,600,140,()=>{if(Directory.Exists(Jobs.Home))Process.Start("explorer.exe","\""+Jobs.Home+"\"");});
-        L(p,"DiskRescue   1.3.2-beta     /     zy051106",29,654,790,31,small,gray);
+        L(p,"DiskRescue   1.3.3-beta     /     zy051106",29,654,790,31,small,gray);
+    }
+    internal static List<Tuple<TransferRequest,DateTime>> ReadRecent(){
+        var result=new List<Tuple<TransferRequest,DateTime>>();
+        var folder=new DirectoryInfo(Jobs.Home);
+        if(!folder.Exists)return result;
+        foreach(var f in folder.EnumerateFiles("*.job").OrderByDescending(x=>x.LastWriteTimeUtc).Take(100)){
+            try{
+                if((f.Attributes&FileAttributes.ReparsePoint)!=0)continue;
+                var j=Jobs.Parse<TransferRequest>(File.ReadAllText(f.FullName));
+                if(j?.Inputs==null||j.Inputs.Length==0||Jobs.PathFor(j.Id)!=f.FullName)continue;
+                result.Add(Tuple.Create(j,f.LastWriteTime));
+            }catch{}
+        }
+        return result;
+    }
+    async void LoadRecent(ListBox view,List<TransferRequest> jobs,int generation){
+        if(generation!=version||view.IsDisposed)return;
+        List<Tuple<TransferRequest,DateTime>> recent;
+        try{recent=await Task.Run(ReadRecent);}
+        catch{recent=null;}
+        if(generation!=version||view.IsDisposed||IsDisposed)return;
+        view.BeginUpdate();
+        try{
+            jobs.Clear();view.Items.Clear();
+            if(recent!=null)foreach(var pair in recent){
+                var j=pair.Item1;
+                try{
+                    string text=pair.Item2.ToString("yyyy-MM-dd  HH:mm")+"     "+Local(j.State)+"    "+Path.GetFileName(j.Inputs[0])+"  →  "+Path.GetFileName(j.Target);
+                    view.Items.Add(text);jobs.Add(j);
+                }catch(ArgumentException){}
+            }
+            if(jobs.Count==0)view.Items.Add(recent==null?T("  Cannot load history.","  无法读取记录。"):T("  No transfers yet.","  尚无传输记录。"));
+        }finally{view.EndUpdate();}
     }
     string Local(string s){
         if(Preferences.English)return s;
@@ -137,7 +164,10 @@ sealed class Shell:Form {
             using(var d=new OpenFileDialog{Multiselect=true})if(d.ShowDialog()==DialogResult.OK)Add(d.FileNames);
         });
         B(card,T("+ Folder","添加目录"),360,12,128,()=>Browse(true));
-        B(card,T("Remove","移除"),498,12,120,()=>{foreach(string x in list.SelectedItems.Cast<string>().ToArray())sources.Remove(x);Reset();});
+        B(card,T("Remove","移除"),498,12,120,()=>{
+            var remove=new HashSet<string>(list.SelectedItems.Cast<string>(),StringComparer.OrdinalIgnoreCase);
+            sources.RemoveAll(remove.Contains);Reset();
+        });
         B(card,T("Clear","清空"),628,12,110,()=>{sources.Clear();Reset();});
         B(card,T("Swap folders","交换目录"),748,12,194,()=>{
             if(sources.Count!=1||target==""||!Directory.Exists(sources[0]))throw new IOException(T("Select one source folder and a destination.","请选择单个来源文件夹和目标目录。"));
@@ -169,8 +199,12 @@ sealed class Shell:Form {
         UpdateList();
     }
     void Reset(){selectionId=null;UpdateList();}
+    internal static void AppendUnique(List<string> selection,IEnumerable<string> paths){
+        var known=new HashSet<string>(selection,StringComparer.OrdinalIgnoreCase);
+        foreach(var path in paths)if(known.Add(path))selection.Add(path);
+    }
     void Add(IEnumerable<string> paths){
-        foreach(var path in paths)if(!sources.Contains(path,StringComparer.OrdinalIgnoreCase))sources.Add(path);
+        AppendUnique(sources,paths);
         Reset();
     }
     void Browse(bool source){
@@ -200,7 +234,12 @@ sealed class Shell:Form {
         try{
             string info=await Task.Run(()=>{
                 long bytes=0;bool folder=false;
-                foreach(var s in picks)if(Directory.Exists(s))folder=true;else bytes+=new FileInfo(s).Length;
+                foreach(var s in picks){
+                    if(current!=version)return "";
+                    var file=new FileInfo(s);
+                    if((file.Attributes&FileAttributes.Directory)!=0){folder=true;break;}
+                    bytes+=file.Length;
+                }
                 return (folder?T("Folders counted at start","启动时统计目录"):Counters.Size(bytes))+
                     (path==""?"":"     "+T("Free: ","可用：")+Counters.Size(new DriveInfo(Path.GetPathRoot(path)).AvailableFreeSpace));
             });
