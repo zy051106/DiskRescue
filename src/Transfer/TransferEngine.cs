@@ -23,6 +23,7 @@ sealed class TransferRequest {
 }
 sealed class TransferProgress {
     public long ScanMs,CopyMs,PublishMs;
+    public long OpenTicks,NativeTicks,FinishTicks;
     public long Bytes,Total,Traffic,Free,InFlight,Activity;
     public int Good,Failed,Skipped,Count,Workers;
     public string Phase="Scanning",Current="",Note="";
@@ -74,6 +75,7 @@ sealed class TransferEngine {
     readonly List<Mark> queue=new List<Mark>();
     string stage,finalFolder;
     bool pinned,systemBatch;
+    bool parentPinned;
     readonly List<KeyValuePair<Mark,string>> ready=new List<KeyValuePair<Mark,string>>();
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
     static extern bool CreateDirectoryW(string path,IntPtr security);
@@ -246,22 +248,27 @@ sealed class TransferEngine {
         // is held open. Individual leaves still get checked at scan and copy.
         string parent=Path.GetDirectoryName(roots[0]);
         if(roots.Count>=64&&parent!=null&&!Under(dest,parent)&&Root(parent)==system&&
-            roots.All(p=>string.Equals(Path.GetDirectoryName(p),parent,StringComparison.OrdinalIgnoreCase)&&File.Exists(p))){
+            roots.All(p=>string.Equals(Path.GetDirectoryName(p),parent,StringComparison.OrdinalIgnoreCase))){
             Guard.Target(parent,-1);
             using(var pins=Native.PinDirectory(parent)){
                 if(pins!=null){
-                    Bind(parent);
-                    RunChecked(roots,true);
-                    return;
+                    var selected=roots.Select(p=>new FileInfo(p)).ToArray();
+                    if(selected.All(f=>f.Exists)){
+                        Bind(parent);
+                        RunChecked(roots,selected);
+                        return;
+                    }
                 }
             }
         }
-        RunChecked(roots,false);
+        RunChecked(roots,null);
     }
-    void RunChecked(List<string> roots,bool flatSelection){
-        foreach(var s in roots){
+    void RunChecked(List<string> roots,FileInfo[] selected){
+        bool flatSelection=selected!=null;
+        for(int k=0;k<roots.Count;k++){
+            var s=roots[k];
             if(!flatSelection){Guard.Target(s,-1);Bind(s);}
-            else if((File.GetAttributes(s)&(FileAttributes.ReparsePoint|FileAttributes.Directory))!=0)
+            else if((selected[k].Attributes&(FileAttributes.ReparsePoint|FileAttributes.Directory))!=0)
                 throw new IOException("Invalid file selection / 无效的文件选择");
             if(Under(dest,s)||Under(Jobs.Home,s)||Under(dest,Jobs.Home)||s.Length==3||
                 job.Volumes[Root(s)]==job.Volumes[Root(dest)]&&Root(s)!=Root(dest)||
@@ -303,11 +310,12 @@ sealed class TransferEngine {
                     try{empty=!Directory.EnumerateFileSystemEntries(dest).Any();}
                     catch(UnauthorizedAccessException){} // write-only folder: use individual checks
                 }
-                foreach(var p in roots){
+                for(int k=0;k<roots.Count;k++){
+                    var p=roots[k];
                     string output=Path.Combine(dest,Path.GetFileName(p));
-                    if(Directory.Exists(p)&&roots.Any(other=>Under(other,output)||Under(output,other)))
+                    if(!flatSelection&&Directory.Exists(p)&&roots.Any(other=>Under(other,output)||Under(output,other)))
                         throw new IOException(T("Input and output trees overlap.","输入和输出目录重叠。"));
-                    Scan(p,output,0,null,empty);
+                    Scan(p,output,0,selected?[k],empty);
                 }
                 log.Flush();Status.ScanMs=clock.ElapsedMilliseconds;Status.Phase="Copying";
                 long required=queue.Sum(m=>m.Size-Math.Max(0,Math.Min(m.Size,m.Offset)));
@@ -322,7 +330,12 @@ sealed class TransferEngine {
                 }
                 // Never pin the final directory: Windows must open it for
                 // write access to publish each completed partial.
-                Dispatch();
+                // Hold ancestors, not the destination (which must allow renames).
+                using(var ancestors=flatSelection&&Root(dest)==system&&Path.GetDirectoryName(dest)!=null?
+                    Native.PinDirectory(Path.GetDirectoryName(dest)):null){
+                    parentPinned=ancestors!=null;
+                    try{Dispatch();}finally{parentPinned=false;}
+                }
                 Status.CopyMs=clock.ElapsedMilliseconds-Status.ScanMs-Status.PublishMs;
             }
         }catch(OperationCanceledException){stop=stop??"pause";}
@@ -482,15 +495,22 @@ sealed class TransferEngine {
             if(Root(dest)!=system||job.Protected.Length>0)Destination();
             if(Root(m.Source)!=system&&Identity(Root(m.Source))!=job.Volumes[Root(m.Source)])throw new Gone("Source changed / 源盘已更换");
         }
-        if(!pinned)Guard.CheckLinks(stage??Path.GetDirectoryName(m.Dest));
+        if(parentPinned&&Path.GetDirectoryName(m.Dest)==dest){
+            if((File.GetAttributes(dest)&(FileAttributes.ReparsePoint|FileAttributes.Directory))!=FileAttributes.Directory)
+                throw new IOException("Unsafe destination / 不安全的目标目录");
+        }else if(!pinned)Guard.CheckLinks(stage??Path.GetDirectoryName(m.Dest));
         if(m.Size<Block&&!job.Verify){
             if(stage!=null)m.Part=Path.Combine(stage,Path.GetFileName(m.Dest));
+            long begin=Stopwatch.GetTimestamp();
             using(var input=Native.ReadLocked(m.Source,m.Size,m.Modified)){
+                long opened=Stopwatch.GetTimestamp();
+                Interlocked.Add(ref Status.OpenTicks,opened-begin);
                 try{Native.CopyNew(m.Source,m.Part);}
                 catch(IOException e)when(stage==null&&((e.HResult&65535)==80||(e.HResult&65535)==183)){
                     m.Part=m.Dest+"."+Guid.NewGuid().ToString("N")+".partial";
                     File.Copy(m.Source,m.Part,false);
                 }
+                Interlocked.Add(ref Status.NativeTicks,Stopwatch.GetTimestamp()-opened);
             }
             if(stage!=null){
                 if(skip.ContainsKey(m.Source))throw new OperationCanceledException();
@@ -498,9 +518,11 @@ sealed class TransferEngine {
                 return;
             }
             Check(m.Source);
+            long finish=Stopwatch.GetTimestamp();
             if(new FileInfo(m.Part).Length!=m.Size)throw new IOException("Size mismatch");
             Interlocked.Add(ref Status.Traffic,m.Size);
             Publish(m);
+            Interlocked.Add(ref Status.FinishTicks,Stopwatch.GetTimestamp()-finish);
             return;
         }
         int size=m.Size<64*MiB?MiB:4*MiB;

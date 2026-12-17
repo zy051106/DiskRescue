@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.4-beta — Multi-selection and first-copy diagnostics
+
+- Reuse metadata for eligible same-parent selections. Revalidate each opened source, check the destination before each copy and keep exclusive publication.
+- Measure source opening, native copy, and individual publication separately. The benchmark now uses 1.3.3-beta as its default baseline.
+- Add exact content, restart and collision tests for 320 explicitly selected files. See [first-use results](docs/performance.md).
+
 ## 1.3.3-beta — Startup and small files
 
 - Show the workspace before loading recent transfers. Deduplicate large selections in input order and stop obsolete selection scans.

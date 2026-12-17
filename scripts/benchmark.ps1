@@ -3,7 +3,7 @@ param([ValidateSet('Quick','Small','SmallSample','Medium','Mixed','1GiB','5GiB',
       [string]$From=[IO.Path]::GetTempPath(),[string]$To=[IO.Path]::GetTempPath(),
       [ValidateRange(3,9)][int]$Rounds=3,[switch]$Explorer,[switch]$Verify,[switch]$Baseline,
       [ValidateRange(1,128)][int]$RoboThreads,[switch]$CompareFour,[switch]$Preview,
-      [ValidateSet('130','131','132')]$BaselineVersion='132',[switch]$Audit,[switch]$SelectFiles,
+      [ValidateSet('130','131','132','133')]$BaselineVersion='133',[switch]$Audit,[switch]$SelectFiles,
       [ValidateSet('DiskRescue','Previous','Robocopy')]$FirstOnly)
 $ErrorActionPreference='Stop'
 if($SelectFiles -and $Explorer){throw 'Manual Explorer timing only supports folder mode'}
@@ -95,6 +95,10 @@ $results=for($round=0;$round -lt $passes;$round++){
             $final=($data.Trim() -split '\n')[-1]|ConvertFrom-Json
             if($worker.ExitCode -or $final.Phase -ne 'Completed'){throw "Copy failed: $($final.Phase) $($final.Note)"}
             $details="firstStatusMs=$startup scanMs=$($final.ScanMs) copyMs=$($final.CopyMs) publishMs=$($final.PublishMs)"
+            if($null -ne $final.NativeTicks){
+                $ms=[Diagnostics.Stopwatch]::Frequency/1000
+                $details+=' lane-ms(open/copy/finish)={0:F0}/{1:F0}/{2:F0}' -f ($final.OpenTicks/$ms),($final.NativeTicks/$ms),($final.FinishTicks/$ms)
+            }
             $worker.Dispose()
         }elseif($method -eq 'Robocopy'){
             & robocopy.exe $src $result /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP @roboOptions | Out-Null

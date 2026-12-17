@@ -120,6 +120,25 @@ static class TransferTests {
         var selected=inputs.Take(10).ToList();
         Shell.AppendUnique(selected,inputs.Concat(inputs.Select(p=>p.ToUpperInvariant())));
         Assert(selected.SequenceEqual(inputs),"10k selection keeps order and ignores duplicates");
+        CheckLocks(dir);
+        LargeSelection(dir);
+    }
+    static void LargeSelection(string dir){
+        var a=Directory.CreateDirectory(Path.Combine(dir,"many-in")).FullName;
+        var b=Directory.CreateDirectory(Path.Combine(dir,"many-out")).FullName;
+        var many=Enumerable.Range(0,320).Select(i=>Path.Combine(a,"item-"+i+".txt")).ToArray();
+        foreach(var path in many)File.WriteAllText(path,path);
+        var request=new TransferRequest{Inputs=many,Target=b};
+        var result=Run(request);
+        Assert(result.Good==320&&result.InFlight==0&&Directory.GetFiles(b).Length==320&&
+            many.All(p=>File.ReadAllText(p)==p&&File.ReadAllText(Path.Combine(b,Path.GetFileName(p)))==p),
+            "large selection preserves exact content across all 320 files");
+        Assert(Run(request).Traffic==0&&Directory.GetFiles(b).Length==320,"large selection resumes without duplicates");
+        var conflict=Run(new TransferRequest{Inputs=many,Target=b,WorkerLimit=4});
+        Assert(conflict.Workers<=4&&conflict.Good==320&&Directory.GetFiles(b).Length==640&&
+            many.All(p=>File.ReadAllText(Path.Combine(b,Path.GetFileName(p)))==p),"large selection respects cap and avoids overwrite");
+    }
+    static void CheckLocks(string dir){
         var folder=Directory.CreateDirectory(Path.Combine(dir,"locks")).FullName;
         var file=Path.Combine(folder,"sample.txt");
         File.WriteAllText(file,"a");

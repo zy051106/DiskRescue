@@ -1,3 +1,24 @@
+# 1.3.4-beta · Explicit selection and first-use diagnostics
+
+2026-12-17, local Windows x64, synthetic 4–256 KiB files. Fast Copy checks size. Robocopy /MT:8 receives the equivalent directory instead of individual paths. Includes worker launch, not manual file selection. All timed outputs checked for count and total size. Separate tests compare exact file contents.
+
+| Scenario (seconds) | 1.3.4 | 1.3.3 | Robocopy |
+|---|---:|---:|---:|
+| 1,280, rotating order on one dataset | 7.333 / 2.352 / 2.278 | 2.823 / 2.770 / 2.727 | 0.938 / 0.970 / 1.035 |
+| Median | 2.352 | 2.770 | 0.970 |
+| 1,280, first access only | 7.333 | 6.738 | 0.956 |
+| 10,000, first access only | 40.385 | 37.920 | 8.033 |
+
+The 1,280 first-access comparison reuses the new build's initial round and separate fresh fixtures for the others. The 10,000 comparison used one new set per tool, in table order. No cache reset. Median scan time fell from 473 to 187 ms for 1,280 and the single 10k scan from 1,848 to 488 ms. Total first-use time did not improve. The previous 56.745 s folder result is not a direct baseline for explicit selection.
+
+For 10k, 38.010 s elapsed in the new copy phase. Summed across concurrent lanes: 222.256 s opening and checking source handles, 51.840 s native copy, 20.404 s size check and publication. These overlap; do not add them to elapsed time. For 1,280, aggregate source open time dropped from 23.871 s to 0.228 and 0.209 s on repeat. This localizes the slowdown, but does not identify a driver or prove what caused the historical outlier. No protection was disabled. Extra pre-open concurrency failed to improve consistently and was removed.
+
+Reproduce with the prior executable in build/baseline-133: ./scripts/benchmark.ps1 -Case SmallSample -SelectFiles -Baseline -RoboThreads 8. For fresh fixtures run -Case Small -SelectFiles -RoboThreads 8 -FirstOnly with each of DiskRescue, Previous and Robocopy separately. No USB speed claims.
+
+多选扫描更快，首次复制仍落后。打开并核对源文件是本次首读的主要耗时点，不能据此认定某个系统服务是原因。
+
+---
+
 # File Transfer and startup · 1.3.3-beta
 
 Windows x64, 2026-12-17. Same system volume, synthetic 4–256 KiB files with distinct file IDs in their content. Each tool runs in a new process, with an empty destination. Order rotates (new, Robocopy, previous; then Robocopy, previous, new; then previous, new, Robocopy). Fast Copy includes job logging and size checks. Robocopy /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP /MT:8. Times include startup and scanning, exclude creation, output count/size checks and cleanup. No cache flush, physical USB or Explorer measurements.

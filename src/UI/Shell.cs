@@ -42,7 +42,7 @@ sealed class Shell:Form {
     TransferRequest request;
     readonly List<Control> controls=new List<Control>();
     public Shell(){
-        Text="DiskRescue    /    1.3.3-beta";Font=small;ForeColor=navy;BackColor=light;
+        Text="DiskRescue    /    1.3.4-beta";Font=small;ForeColor=navy;BackColor=light;
         StartPosition=FormStartPosition.CenterScreen;
         AutoScaleMode=AutoScaleMode.None;
         ClientSize=new Size(1040,732);MinimumSize=new Size(800,560);
@@ -114,7 +114,7 @@ sealed class Shell:Form {
         recents.DoubleClick+=(s,e)=>resume();
         B(p,T("Resume / retry selected","继续 / 重试所选任务"),28,600,228,resume);
         B(p,T("Show logs","查看日志"),270,600,140,()=>{if(Directory.Exists(Jobs.Home))Process.Start("explorer.exe","\""+Jobs.Home+"\"");});
-        L(p,"DiskRescue   1.3.3-beta     /     zy051106",29,654,790,31,small,gray);
+        L(p,"DiskRescue   1.3.4-beta     /     zy051106",29,654,790,31,small,gray);
     }
     internal static List<Tuple<TransferRequest,DateTime>> ReadRecent(){
         var result=new List<Tuple<TransferRequest,DateTime>>();
