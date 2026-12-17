@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.5-beta — First-open diagnostics and small-file transfer
+
+- Split native source-open wait from metadata checks and report slow opens and peak latency.
+- Optimize the protection handle for eligible local NTFS small files without relaxing source sharing or changing data reads. See [measurements](docs/performance.md).
+
 ## 1.3.4-beta — Multi-selection and first-copy diagnostics
 
 - Reuse metadata for eligible same-parent selections. Revalidate each opened source, check the destination before each copy and keep exclusive publication.

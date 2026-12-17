@@ -31,7 +31,7 @@ if ($Test -or $Package) {
     if ($LASTEXITCODE) { throw 'Tests failed' }
 }
 if ($Package) {
-    $zip=Join-Path $dest 'DiskRescue-v1.3.4-beta-win-x64.zip'
+    $zip=Join-Path $dest 'DiskRescue-v1.3.5-beta-win-x64.zip'
     $paths=@("$dest\DiskRescue.exe","$root\LICENSE","$root\NOTICE","$root\THIRD_PARTY_NOTICES.md","$root\README.md","$root\README.zh-CN.md","$root\docs")
     $stage=Join-Path $tempTest 'DiskRescue'
     [void](New-Item -ItemType Directory -Path $stage)

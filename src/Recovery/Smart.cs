@@ -94,7 +94,7 @@ class SmartJob {
         using(var csv=Fresh(Path.Combine(Report,"Results.csv")))
         using(var html=Fresh(Path.Combine(Report,"Results.html"))){
             csv.WriteLine("File,State,Details,Next,Source,Output,SHA256,OutputSHA256");
-            html.WriteLine("<!doctype html><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"default-src 'none';style-src 'unsafe-inline'\"><title>DiskRescue</title><style>body{font:15px Segoe UI,sans-serif;margin:3%;color:#13253a}td,th{padding:10px;text-align:left;overflow-wrap:anywhere}table{table-layout:fixed;width:100%}th{background:#006f69;color:white}tr:nth-child(even){background:#edf4f5}</style><h1>DiskRescue 1.3.4-beta · "+
+            html.WriteLine("<!doctype html><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"default-src 'none';style-src 'unsafe-inline'\"><title>DiskRescue</title><style>body{font:15px Segoe UI,sans-serif;margin:3%;color:#13253a}td,th{padding:10px;text-align:left;overflow-wrap:anywhere}table{table-layout:fixed;width:100%}th{background:#006f69;color:white}tr:nth-child(even){background:#edf4f5}</style><h1>DiskRescue 1.3.5-beta · "+
                 Preferences.T("File health</h1><p>Checked files only; review contents.</p><table><tr><th>File<th>State<th>Details<th>Next<th>Location<th>Output</tr>",
                 "检测结果</h1><p>仅显示已完成的检测；请核对内容。</p><table><tr><th>文件<th>状态<th>原因<th>建议<th>位置<th>输出</tr>"));
             try{

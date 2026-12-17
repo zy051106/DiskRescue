@@ -1,3 +1,20 @@
+# 1.3.5-beta · First-open latency
+
+2026-12-17, local Windows x64, C: to C:, synthetic 4–256 KiB files. Fast Copy with explicit paths vs Robocopy /MT:8 with the equivalent folder. Wall time includes worker launch and scanning, not the file picker. Each first-only run used fresh files, not a reboot or cache flush. Output counts and total bytes checked; content tests separate.
+
+| First use (seconds) | Candidate | 1.3.4 | Robocopy |
+|---|---:|---:|---:|
+| 10,000 files, final preview | 29.152 | 35.230 | 8.245 |
+| 1,280 files, early prototype before compatibility fallback | 3.134 / 2.983 | 6.062 / 4.528 | 0.835 |
+
+These are individual runs, not a stable win. Reproduce the larger case with scripts/benchmark.ps1 -Case Small -SelectFiles -Preview -RoboThreads 8 -FirstOnly DiskRescue and repeat with Previous and Robocopy. Requires the preview and build/baseline-134 binaries.
+
+**Where time went.** The historic 56.745 s folder run spent 56.070 s copying but had no split open timers. Repeating the instrumented original path on the same 1,280 files in new processes gave 6.661 / 1.588 / 1.555 s. Across eight workers CreateFileW for source protection accumulated 30,545 / 88 / 91 ms versus 41 / 19 / 19 ms for metadata validation. Opens taking at least 10 ms: 1,195 / 0 / 0; peak 1,154.5 / 0.8 / 1.6 ms. The delay reproduced at open, not metadata lookup. The data do not identify a particular driver, cache or antivirus, or prove the exact cause of the historical run.
+
+**Change.** Use [FILE_FLAG_NO_BUFFERING](https://learn.microsoft.com/en-us/windows/win32/fileio/file-buffering) only on the metadata and protection handle for sub-MiB Fast Copy files on the NTFS system volume with eight-worker eligibility. No data reads on that handle. Keep read-only sharing, reparse and change checks, separate CopyFileW data handles and no-overwrite behavior. Retry ordinary opening only for unsupported function, unsupported operation or invalid parameter.
+
+On 10,000 files, summed worker milliseconds (not wall time) for open + validation fell from 236,100 to 129,667, while native copy rose from 21,926 to 62,885 and finish from 11,724 to 25,698. Of 10,000 opens, 4,899 still took at least 10 ms. Wall time fell 17.3%; this does not establish a USB speedup.
+
 # 1.3.4-beta · Explicit selection and first-use diagnostics
 
 2026-12-17, local Windows x64, synthetic 4–256 KiB files. Fast Copy checks size. Robocopy /MT:8 receives the equivalent directory instead of individual paths. Includes worker launch, not manual file selection. All timed outputs checked for count and total size. Separate tests compare exact file contents.

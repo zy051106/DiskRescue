@@ -3,7 +3,7 @@ param([ValidateSet('Quick','Small','SmallSample','Medium','Mixed','1GiB','5GiB',
       [string]$From=[IO.Path]::GetTempPath(),[string]$To=[IO.Path]::GetTempPath(),
       [ValidateRange(3,9)][int]$Rounds=3,[switch]$Explorer,[switch]$Verify,[switch]$Baseline,
       [ValidateRange(1,128)][int]$RoboThreads,[switch]$CompareFour,[switch]$Preview,
-      [ValidateSet('130','131','132','133')]$BaselineVersion='133',[switch]$Audit,[switch]$SelectFiles,
+      [ValidateSet('130','131','132','133','134')]$BaselineVersion='134',[switch]$Audit,[switch]$SelectFiles,
       [ValidateSet('DiskRescue','Previous','Robocopy')]$FirstOnly)
 $ErrorActionPreference='Stop'
 if($SelectFiles -and $Explorer){throw 'Manual Explorer timing only supports folder mode'}
@@ -97,6 +97,9 @@ $results=for($round=0;$round -lt $passes;$round++){
             $details="firstStatusMs=$startup scanMs=$($final.ScanMs) copyMs=$($final.CopyMs) publishMs=$($final.PublishMs)"
             if($null -ne $final.NativeTicks){
                 $ms=[Diagnostics.Stopwatch]::Frequency/1000
+                if($null -ne $final.HandleTicks){
+                    $details+=' create/info ms={0:F0}/{1:F0} opens>=10ms={2} peakMs={3:F1}' -f ($final.HandleTicks/$ms),(($final.OpenTicks-$final.HandleTicks)/$ms),$final.SlowOpens,($final.MaxOpenTicks/$ms)
+                }
                 $details+=' lane-ms(open/copy/finish)={0:F0}/{1:F0}/{2:F0}' -f ($final.OpenTicks/$ms),($final.NativeTicks/$ms),($final.FinishTicks/$ms)
             }
             $worker.Dispose()

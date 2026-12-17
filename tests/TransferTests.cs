@@ -149,6 +149,22 @@ static class TransferTests {
             catch(IOException){denied=true;}
         }
         Assert(denied&&File.ReadAllText(file)=="a","fast source handle prevents concurrent writers");
+        using(var h=Native.ReadLocked(file,1,when,out _,true)){
+            denied=false;
+            try{using(File.Open(file,FileMode.Open,FileAccess.Write,FileShare.ReadWrite)){}}
+            catch(IOException){denied=true;}
+            Assert(denied,"metadata-only use of direct handle still excludes writers");
+            bool blocked=false;
+            try{File.Move(file,file+".moved");}catch(IOException){blocked=true;}catch(UnauthorizedAccessException){blocked=true;}
+            Assert(blocked&&File.Exists(file),"direct handle prevents source rename");
+            string target=Path.Combine(folder,"new.txt");
+            Native.CopyNew(file,target);
+            Assert(Hash(file)==Hash(target),"ordinary data copy under direct guard matches original");
+        }
+        denied=false;
+        try{using(Native.ReadLocked(file,2,when,out _,true)){}}
+        catch(IOException){denied=true;}
+        Assert(denied,"direct guard rejects changed length");
         denied=false;
         try{using(Native.ReadLocked(file,1,when-1)){}}
         catch(IOException){denied=true;}

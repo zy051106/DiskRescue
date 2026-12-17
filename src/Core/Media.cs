@@ -85,7 +85,21 @@ static class Native {
     const uint OpenExisting=3,OpenReparse=0x200000,BackupSemantics=0x2000000;
     // Keep a read lock throughout the copy, including metadata validation.
     public static SafeFileHandle ReadLocked(string path,long length,long modified){
-        var h=CreateFileW(path,0x80000000,1,IntPtr.Zero,OpenExisting,OpenReparse,IntPtr.Zero);
+        return ReadLocked(path,length,modified,out _,false);
+    }
+    const uint NoBuffering=0x20000000;
+    // This handle only denies writes/deletes and reads metadata. Never issue
+    // data I/O on it: CopyFileW owns the separate buffered data handles.
+    public static SafeFileHandle ReadLocked(string path,long length,long modified,out long handleAt,bool direct){
+        var h=CreateFileW(path,0x80000000,1,IntPtr.Zero,OpenExisting,OpenReparse|(direct?NoBuffering:0),IntPtr.Zero);
+        if(direct&&h.IsInvalid){
+            int error=Marshal.GetLastWin32Error();
+            if(error==1||error==50||error==87){
+                h.Dispose();
+                return ReadLocked(path,length,modified,out handleAt,false);
+            }
+        }
+        handleAt=System.Diagnostics.Stopwatch.GetTimestamp();
         if(h.IsInvalid){
             int code=Marshal.GetLastWin32Error();h.Dispose();
             throw new IOException(new Win32Exception(code).Message,unchecked((int)0x80070000)|code);

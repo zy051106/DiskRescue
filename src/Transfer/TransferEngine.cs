@@ -24,6 +24,7 @@ sealed class TransferRequest {
 sealed class TransferProgress {
     public long ScanMs,CopyMs,PublishMs;
     public long OpenTicks,NativeTicks,FinishTicks;
+    public long HandleTicks,SlowOpens,MaxOpenTicks;
     public long Bytes,Total,Traffic,Free,InFlight,Activity;
     public int Good,Failed,Skipped,Count,Workers;
     public string Phase="Scanning",Current="",Note="";
@@ -84,7 +85,7 @@ sealed class TransferEngine {
     readonly ConcurrentDictionary<int,ConcurrentBag<byte[]>> pool=new ConcurrentDictionary<int,ConcurrentBag<byte[]>>();
     volatile string stop;
     string dest;
-    bool fat;
+    bool fat,directLock;
     int max=8;
     readonly string system=Root(Environment.SystemDirectory);
     StreamWriter log;
@@ -280,6 +281,8 @@ sealed class TransferEngine {
         int start=max==8?8:Math.Min(2,max);
         if(job.WorkerLimit>0)max=Math.Min(max,job.WorkerLimit);
         Status.Workers=Math.Min(start,max);
+        directLock=max==8&&!job.Verify&&roots.All(p=>Root(p)==system)&&
+            new DriveInfo(system).DriveFormat=="NTFS";
         var driveInfo=new DriveInfo(Root(dest));fat=driveInfo.DriveFormat=="FAT32";
         Status.Free=driveInfo.AvailableFreeSpace;
         job.State="Scanning";Jobs.Save(job);
@@ -502,8 +505,14 @@ sealed class TransferEngine {
         if(m.Size<Block&&!job.Verify){
             if(stage!=null)m.Part=Path.Combine(stage,Path.GetFileName(m.Dest));
             long begin=Stopwatch.GetTimestamp();
-            using(var input=Native.ReadLocked(m.Source,m.Size,m.Modified)){
+            using(var input=Native.ReadLocked(m.Source,m.Size,m.Modified,out long handleAt,directLock&&m.Size<MiB)){
                 long opened=Stopwatch.GetTimestamp();
+                long duration=handleAt-begin;
+                Interlocked.Add(ref Status.HandleTicks,duration);
+                if(duration>=Stopwatch.Frequency/100)Interlocked.Increment(ref Status.SlowOpens);
+                long peak;
+                while(duration>(peak=Interlocked.Read(ref Status.MaxOpenTicks))&&
+                    Interlocked.CompareExchange(ref Status.MaxOpenTicks,duration,peak)!=peak){}
                 Interlocked.Add(ref Status.OpenTicks,opened-begin);
                 try{Native.CopyNew(m.Source,m.Part);}
                 catch(IOException e)when(stage==null&&((e.HResult&65535)==80||(e.HResult&65535)==183)){

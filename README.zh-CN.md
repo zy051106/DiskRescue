@@ -1,6 +1,6 @@
 # DiskRescue · 文件传输与只读数据恢复
 
-Windows x64 · 1.3.4-beta · 作者 zy051106 · Apache-2.0 · [English](README.md)
+Windows x64 · 1.3.5-beta · 作者 zy051106 · Apache-2.0 · [English](README.md)
 
 ![首页](docs/home.png)
 
