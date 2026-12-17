@@ -52,8 +52,66 @@ static class TransferTests {
             File.ReadLines(Jobs.PathFor(bigJob.Id)+".jsonl").Count(s=>s.Contains("Checkpoint"))==4,
             "64 MiB copy: hash matches with four durable journal checkpoints");
     }
+    static void FlatBatch(string dir){
+        var src=Directory.CreateDirectory(Path.Combine(dir,"flat")).FullName;
+        var dst=Directory.CreateDirectory(Path.Combine(dir,"flat-out")).FullName;
+        var output=Path.Combine(dst,"flat");
+        var files=Enumerable.Range(0,96).Select(i=>Path.Combine(src,(i%2==0?"长名字-测试-":"短")+i+".txt")).ToArray();
+        foreach(var f in files)File.WriteAllText(f,Path.GetFileName(f));
+        File.WriteAllBytes(files[0],new byte[0]);
+        var larger=Path.Combine(src,"data.bin");
+        File.WriteAllBytes(larger,new byte[2*1048576]);
+        var originals=Directory.GetFiles(src).ToDictionary(f=>f,Hash);
+        var req=new TransferRequest{Inputs=new[]{src},Target=dst};
+        using(var locked=File.Open(files[1],FileMode.Open,FileAccess.Read,FileShare.None)){
+            var p=Run(req);
+            Assert(p.Failed==1&&p.Good==96&&p.InFlight==0&&p.Phase=="Issues"&&
+                !File.Exists(Path.Combine(output,Path.GetFileName(files[1])))&&Directory.GetFiles(output).Length==96,
+                "flat batch isolates locked source and publishes only completed copies");
+        }
+        var retry=Run(req);
+        Assert(retry.Good==97&&retry.Traffic==new FileInfo(files[1]).Length&&
+            originals.All(pair=>Hash(pair.Key)==pair.Value&&Hash(Path.Combine(output,Path.GetFileName(pair.Key)))==pair.Value),
+            "flat batch exact Unicode names and hashes; retry copies only the missing file");
+        var second=Directory.CreateDirectory(Path.Combine(dir,"flat-pause")).FullName;
+        req=new TransferRequest{Inputs=new[]{src},Target=second};
+        var engine=new TransferEngine(req);
+        using(var locked=File.Open(files[2],FileMode.Open,FileAccess.Read,FileShare.None)){
+            var running=System.Threading.Tasks.Task.Run(()=>engine.Run());
+            SpinWait.SpinUntil(()=>Interlocked.Read(ref engine.Status.Traffic)>0||running.IsCompleted,10000);
+            engine.Command("pause");
+            running.GetAwaiter().GetResult();
+        }
+        Assert(engine.Status.Phase=="Paused"&&engine.Status.InFlight==0&&
+            Directory.GetFiles(Path.Combine(second,"flat")).Length==engine.Status.Good,
+            "pause only credits published files");
+        var resumed=Run(req);
+        Assert(resumed.Good==97&&Directory.GetFiles(Path.Combine(second,"flat")).Length==97&&
+            originals.All(pair=>Hash(Path.Combine(second,"flat",Path.GetFileName(pair.Key)))==pair.Value),
+            "resume after batch pause has no duplicates or altered bytes");
+        var race=Directory.CreateDirectory(Path.Combine(dir,"race")).FullName;
+        var raceJob=new TransferRequest{Inputs=new[]{src},Target=race};
+        var raceEngine=new TransferEngine(raceJob);
+        var racePath=Path.Combine(race,"flat",Path.GetFileName(files[3]));
+        using(var locked=File.Open(files[1],FileMode.Open,FileAccess.Read,FileShare.None)){
+            var running=System.Threading.Tasks.Task.Run(()=>raceEngine.Run());
+            SpinWait.SpinUntil(()=>Interlocked.Read(ref raceEngine.Status.Traffic)>0||running.IsCompleted,10000);
+            Directory.CreateDirectory(Path.GetDirectoryName(racePath));
+            using(var f=new StreamWriter(new FileStream(racePath,FileMode.CreateNew,FileAccess.Write)))f.Write("other application");
+            running.GetAwaiter().GetResult();
+        }
+        Assert(File.ReadAllText(racePath)=="other application"&&Run(raceJob).Good==97&&
+            Directory.GetFiles(Path.GetDirectoryName(racePath)).Length==98,
+            "late destination collision is kept, including across a retry");
+        var existing=Path.Combine(output,Path.GetFileName(files[3]));
+        File.WriteAllText(existing,"original destination");
+        Assert(Run(new TransferRequest{Inputs=new[]{src},Target=dst}).Good==97&&
+            File.ReadAllText(existing)=="original destination"&&Directory.GetFiles(output).Length==194,
+            "existing directory bypasses batch publication and keeps both sets");
+    }
     public static void All(string dir,MemoryDisk disk,ExFat fs){
         Jobs.Home=Path.Combine(dir,"jobs");
+        FlatBatch(dir);
         Batch(dir);
         var source=Directory.CreateDirectory(Path.Combine(dir,"课程")).FullName;
         var dest=Directory.CreateDirectory(Path.Combine(dir,"out")).FullName;

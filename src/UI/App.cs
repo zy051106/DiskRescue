@@ -88,7 +88,7 @@ partial class MainWindow:Form {
     }
     void AddRow(TableLayoutPanel layout,int row,Control c){layout.Controls.Add(c,0,row);}
     public MainWindow(){
-        Text="DiskRescue   •   Data Recovery   |   1.3.1-beta   ·   zy051106";Font=normal;BackColor=light;ForeColor=navy;
+        Text="DiskRescue   •   Data Recovery   |   1.3.2-beta   ·   zy051106";Font=normal;BackColor=light;ForeColor=navy;
         StartPosition=FormStartPosition.CenterScreen;MinimumSize=new Size(1060,650);Size=new Size(1270,815);
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;

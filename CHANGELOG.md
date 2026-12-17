@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.2-beta — Small-file batches
+
+- Fast Copy can stage a flat folder of many small files and publish it with one directory rename after checking names and lengths. Existing folders, Verified Copy and recovery keep their original paths.
+- Prepare completion records on the copy lanes. Record success only after publication. Keep the eight-worker ceiling.
+- Add regression tests for Unicode, mixed sizes, locked inputs, pause/retry, existing folders and late collisions. Add post-timing SHA-256 auditing to the benchmark.
+
 ## 1.3.1-beta — File Transfer performance
 
 - Reuse directory metadata and worker lanes, and serialize transfer records outside the shared write lock.

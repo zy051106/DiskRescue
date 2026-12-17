@@ -14,7 +14,13 @@ Large files checkpoint every 16 MiB. On resume, compare partial content against 
 
 **Scheduling.** Fast Copy uses Windows file copying below 16 MiB. At 16 MiB and above, and for Verified Copy, the worker streams data and tracks checkpoints. Files of 64 MiB or more run one at a time and may request disk space in advance. For smaller files the worker starts up to eight lanes on low-seek-cost fixed drives. Transfers between volumes involving removable drives start at two and can grow to four. Unknown fixed drives and same-volume removable transfers use one. These are ceilings, not throughput guarantees.
 
+**Batch publication (1.3.2-beta).** Fast Copy can batch a single flat folder copied to a new location on low-seek-cost fixed volumes, with at least 64 files below 1 MiB. Files below 16 MiB are copied into a fresh sibling directory named .dr-<id>.partial. The worker checks the expected names and byte counts before renaming the directory without replacement. Larger files follow separately. An existing directory, extra entries or copy failures can require individual publication; a conflict can also pause the job. Verified Copy still hashes files individually.
+
+Keep the source until you verify the results. Do not open or modify staging directories. A pause can finish publishing already copied files. A crash or disconnection can leave a staging directory; unpublished files may need to be copied again. Resume uses recorded completions, not untrusted staging contents. Fast Copy cannot detect same-size corruption.
+
 ## 操作提示
+
+1.3.2-beta：低寻道开销的固定盘之间，快速复制单个无子目录的文件夹到新位置，且至少有 64 个小于 1 MiB 的文件时，可将小于 16 MiB 的文件先放进独立的 .dr-编号.partial 临时目录，核对文件名和大小后整批改名。请不要打开或改动临时目录。暂停时会先处理已经复制的部分；意外断电或中断可能留下临时目录，尚未记为完成的文件可能需重传。快速模式无法发现大小不变的内容损坏，重要文件请勾选完整校验。
 
 快速模式下，小于 16 MiB 的文件由 Windows 原生复制；更大文件及完整校验模式采用分块传输。单个文件达到 64 MiB 时按顺序处理，并在空间允许时尝试提前申请空间。并发由设备情况自动调节，最高 8 路。
 

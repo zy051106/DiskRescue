@@ -1,3 +1,24 @@
+# File Transfer benchmarks · 1.3.2-beta
+
+2026-12-17, local Windows x64, same-volume temporary folders, fresh destination per run. Three rounds per scenario; order rotated (new / Robocopy / old, then Robocopy / old / new, then old / new / Robocopy). Fast Copy vs Robocopy /MT:8 /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP. Time in seconds includes startup, scanning and copy completion; excludes generation, cleanup and the independent SHA-256 audit of every output. All 16,317 output files across both workloads and all three programs passed. Fast Copy itself checks sizes; use Verified Copy for content verification.
+
+| Case | Program | Round 1 | Round 2 | Round 3 | Median |
+|---|---|---:|---:|---:|---:|
+| 1,280 files of 4–256 KiB | 1.3.2-beta | 5.083 | 1.674 | 1.684 | 1.684 |
+| | 1.3.1-beta | 2.366 | 2.392 | 2.294 | 2.366 |
+| | Robocopy /MT:8 | 1.074 | 1.071 | 0.950 | 1.071 |
+| 500 × 16 KiB + 32 × 8 MiB + 256 MiB | 1.3.2-beta | 2.863 | 1.520 | 1.521 | 1.521 |
+| | 1.3.1-beta | 3.006 | 2.699 | 1.881 | 2.699 |
+| | Robocopy /MT:8 | 2.227 | 2.147 | 1.048 | 2.147 |
+
+Elapsed medians fell 29% and 44% versus the previous build. Small-file runs still lost to Robocopy; the mixed median was lower but only one paired round was faster. Caches were not flushed; background activity, order and slow first runs matter. Other development builds sometimes regressed. This is not a sustained speed claim. No USB, nested-tree or Verified Copy performance result.
+
+Reproduce with the previous worker in build/baseline-131/DiskRescue.exe: ./scripts/benchmark.ps1 -Case SmallSample -RoboThreads 8 -Baseline -Audit and repeat with -Case Mixed. The measured preview worker uses the same sources as the release. Use -Preview for a preview build; -BaselineVersion 130 selects the older baseline for historical comparisons.
+
+同卷合成测试，三轮中位耗时比 1.3.1-beta 分别减少约 29% 和 44%。小文件仍落后于 Robocopy /MT:8；混合组中位数领先，但逐轮仅一次更快。每个输出都在计时后额外核对 SHA-256，而快速模式日常只核对大小。无实体 U 盘测速结果。
+
+---
+
 # File Transfer benchmarks · 1.3.1-beta
 
 Windows x64, 2026-12-17. Same local volume, generated files, empty destination each run. Three rounds, rotating the order of the three programs. Elapsed seconds (lower is better), including worker startup, scan and job logging, excluding fixture setup, post-run checks and cleanup. Fast Copy checks size; no extra hashing in these measurements. Robocopy /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP. All timed outputs checked for count and total bytes. Tests separately verify content by hash.

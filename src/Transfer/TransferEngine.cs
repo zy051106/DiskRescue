@@ -16,7 +16,7 @@ sealed class TransferRequest {
     public string[] Inputs;
     public string PriorId;
     public bool Verify,Chinese;
-    public int WorkerLimit; // Optional upper bound, never overrides device safety limits.
+    public int WorkerLimit=0; // Optional upper bound, never overrides device safety limits.
     public int[] Protected=new int[0];
     public Dictionary<string,string> Volumes=new Dictionary<string,string>();
     public string State="Ready";
@@ -71,6 +71,10 @@ sealed class TransferEngine {
     readonly HashSet<string> reserved=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> inputs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     readonly List<Mark> queue=new List<Mark>();
+    string stage,finalFolder;
+    readonly List<KeyValuePair<Mark,string>> ready=new List<KeyValuePair<Mark,string>>();
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool CreateDirectoryW(string path,IntPtr security);
     readonly ConcurrentDictionary<string,byte> active=new ConcurrentDictionary<string,byte>();
     readonly ConcurrentDictionary<string,byte> skip=new ConcurrentDictionary<string,byte>();
     readonly ConcurrentDictionary<int,ConcurrentBag<byte[]>> pool=new ConcurrentDictionary<int,ConcurrentBag<byte[]>>();
@@ -78,6 +82,7 @@ sealed class TransferEngine {
     string dest;
     bool fat;
     int max=8;
+    readonly string system=Root(Environment.SystemDirectory);
     StreamWriter log;
     readonly Stopwatch clock=Stopwatch.StartNew();
     long lastTune,lastTraffic,latency,count;
@@ -164,9 +169,21 @@ sealed class TransferEngine {
                 if(reserved.Contains(target)||File.Exists(target))target=Unique(target);
                 Guard.CheckLinks(target);
                 bool created=!Directory.Exists(target);
-                if(created){Destination();Directory.CreateDirectory(target);}
+                // Defer creating a single new top-level output until we know
+                // whether it is a flat batch. Subtrees use normal publication.
+                bool defer=created&&depth==0&&job.Inputs.Length==1&&!job.Verify&&
+                    job.PriorId==null&&ledger.Count==0&&max==8;
+                if(created&&!defer){Destination();Directory.CreateDirectory(target);}
                 foreach(var child in new DirectoryInfo(path).EnumerateFileSystemInfos())
                     Scan(child.FullName,Path.Combine(target,child.Name),depth+1,child,created);
+                if(defer){
+                    Destination();
+                    Guard.CheckLinks(target);
+                    if(!Directory.Exists(target)&&queue.Count(m=>m.Size<MiB)>=64&&
+                       queue.All(m=>Path.GetDirectoryName(m.Dest)==target))
+                        finalFolder=target;
+                    else Directory.CreateDirectory(target);
+                }
                 return;
             }
             m.Modified=f.LastWriteTimeUtc.Ticks;m.Size=((FileInfo)f).Length;
@@ -268,6 +285,13 @@ sealed class TransferEngine {
                 long required=queue.Sum(m=>m.Size-Math.Max(0,Math.Min(m.Size,m.Offset)));
                 if(required>Status.Free)throw new NoSpace();
                 if(stop!=null)throw new OperationCanceledException();
+                if(finalFolder!=null){
+                    var temp=Path.Combine(dest,".dr-"+Guid.NewGuid().ToString("N")+".partial");
+                    Guard.CheckLinks(dest);
+                    Destination();
+                    if(CreateDirectoryW(temp,IntPtr.Zero))stage=temp;
+                    else Directory.CreateDirectory(finalFolder);
+                }
                 Dispatch();
             }
         }catch(OperationCanceledException){stop=stop??"pause";}
@@ -278,10 +302,21 @@ sealed class TransferEngine {
         job.State=Status.Phase;Jobs.Save(job);
     }
     void Dispatch(){
+        if(stage!=null){
+            RunLanes(queue.Where(m=>m.Size<Block).ToArray());
+            PublishBatch();
+            stage=null;
+            if(stop!=null)return;
+            queue.RemoveAll(m=>m.Size<Block);
+        }
         // Avoid competing with the sequential stream for queue depth.
         // Reuse bounded lanes for the small batch, then run one large file at a time.
         var large=queue.Where(m=>m.Size>=64*MiB).ToArray();
         var files=queue.Where(m=>m.Size<64*MiB).ToArray();
+        RunLanes(files);
+        if(large.Length!=0)Task.Run(()=>CopyLarge(large)).GetAwaiter().GetResult();
+    }
+    void RunLanes(Mark[] files){
         int index=-1;
         int lanes=Math.Min(max,files.Length);
         var tasks=Enumerable.Range(0,lanes).Select(lane=>Task.Factory.StartNew(()=>{
@@ -294,9 +329,47 @@ sealed class TransferEngine {
             }
         },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default)).ToArray();
         Task.WhenAll(tasks).GetAwaiter().GetResult();
-        // A caller may have a Windows Forms synchronization context. Never
-        // block it waiting for an async file continuation posted back to it.
-        if(large.Length!=0)Task.Run(()=>CopyLarge(large)).GetAwaiter().GetResult();
+    }
+    void PublishBatch(){
+        Destination();
+        Guard.CheckLinks(stage);
+        Guard.CheckLinks(finalFolder);
+        var expected=ready.ToDictionary(item=>item.Key.Part,item=>item.Key,StringComparer.Ordinal);
+        bool clean=true;
+        foreach(var entry in new DirectoryInfo(stage).EnumerateFileSystemInfos()){
+            if(entry is FileInfo file&&(entry.Attributes&FileAttributes.ReparsePoint)==0&&
+               expected.TryGetValue(file.FullName,out Mark m)&&file.Length==m.Size)
+                expected.Remove(file.FullName);
+            else clean=false;
+        }
+        if(expected.Count!=0)throw new IOException("Staged files changed. Inspect "+stage);
+        if(clean&&!Directory.Exists(finalFolder)&&!File.Exists(finalFolder)){
+            // Directory.Move never merges into a competing destination.
+            Directory.Move(stage,finalFolder);
+        }else{
+            // A failed native copy may leave an incomplete file. Publish
+            // only individually checked successes, never the failed file.
+            clean=false;
+            if(!Directory.Exists(finalFolder)&&!CreateDirectoryW(finalFolder,IntPtr.Zero))
+                throw new IOException("Destination unavailable: "+finalFolder);
+            Status.Note="Check staging folder: "+stage;
+        }
+        foreach(var item in ready){
+            Mark m=item.Key;
+            if(!clean){
+                Guard.CheckLinks(finalFolder);
+                Guard.CheckLinks(m.Part);
+                Publish(m);
+            }
+            m.Part=null;
+            if(clean)log.WriteLine(item.Value);
+            else Record(m,"Done");
+            if(Status.Good%64==0)log.Flush();
+            Interlocked.Add(ref Status.InFlight,-m.Size);
+            Interlocked.Add(ref Status.Bytes,m.Size);
+            Interlocked.Increment(ref Status.Good);
+        }
+        log.Flush();
     }
     void CopyLarge(Mark[] files){
         foreach(var m in files){Check();ProcessOne(m).GetAwaiter().GetResult();}
@@ -318,6 +391,16 @@ sealed class TransferEngine {
                 try{
                     Check(m.Source);
                     await Copy(m);
+                    if(stage!=null){
+                        // Encode concurrently, but commit records only after publication.
+                        var part=m.Part;
+                        m.Part=null;m.Status="Done";m.Message="";
+                        string line=Jobs.Json(m);
+                        m.Part=part;
+                        lock(ready)ready.Add(new KeyValuePair<Mark,string>(m,line));
+                        Interlocked.Add(ref Status.InFlight,m.Size);
+                        return;
+                    }
                     Record(m,"Done");Interlocked.Add(ref Status.Bytes,m.Size);
                     Interlocked.Increment(ref Status.Good);return;
                 }catch(IOException ex){
@@ -336,7 +419,7 @@ sealed class TransferEngine {
         }catch(Exception e){Problem(m,e);}
         finally{
             active.TryRemove(m.Source,out _);skip.TryRemove(m.Source,out _);
-            if(Status.Current==m.Source)Status.Current=active.Keys.FirstOrDefault()??"";
+            if(Status.Current==m.Source)Status.Current=active.FirstOrDefault().Key??"";
             Interlocked.Add(ref latency,clock.ElapsedMilliseconds-started);Interlocked.Increment(ref count);
         }
     }
@@ -349,18 +432,23 @@ sealed class TransferEngine {
         }
     }
     async Task Copy(Mark m){
-        string system=Root(Environment.SystemDirectory);
         if(Root(dest)!=system||job.Protected.Length>0)Destination();
         if(Root(m.Source)!=system&&Identity(Root(m.Source))!=job.Volumes[Root(m.Source)])throw new Gone("Source changed / 源盘已更换");
-        Guard.CheckLinks(Path.GetDirectoryName(m.Dest));
+        Guard.CheckLinks(stage??Path.GetDirectoryName(m.Dest));
         if(m.Size<Block&&!job.Verify){
+            if(stage!=null)m.Part=Path.Combine(stage,Path.GetFileName(m.Dest));
             using(var input=new FileStream(m.Source,FileMode.Open,FileAccess.Read,FileShare.Read,1)){
                 if(input.Length!=m.Size||Native.Modified(input)!=m.Modified)throw new IOException("Source changed / 来源已变更");
                 try{File.Copy(m.Source,m.Part,false);}
-                catch(IOException e)when((e.HResult&65535)==80||(e.HResult&65535)==183){
+                catch(IOException e)when(stage==null&&((e.HResult&65535)==80||(e.HResult&65535)==183)){
                     m.Part=m.Dest+"."+Guid.NewGuid().ToString("N")+".partial";
                     File.Copy(m.Source,m.Part,false);
                 }
+            }
+            if(stage!=null){
+                if(skip.ContainsKey(m.Source))throw new OperationCanceledException();
+                Interlocked.Add(ref Status.Traffic,m.Size);
+                return;
             }
             Check(m.Source);
             if(new FileInfo(m.Part).Length!=m.Size)throw new IOException("Size mismatch");

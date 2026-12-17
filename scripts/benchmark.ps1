@@ -2,7 +2,8 @@
 param([ValidateSet('Quick','Small','SmallSample','Medium','Mixed','1GiB','5GiB','10GiB')]$Case='Quick',
       [string]$From=[IO.Path]::GetTempPath(),[string]$To=[IO.Path]::GetTempPath(),
       [ValidateRange(3,9)][int]$Rounds=3,[switch]$Explorer,[switch]$Verify,[switch]$Baseline,
-      [ValidateRange(1,128)][int]$RoboThreads,[switch]$CompareFour,[switch]$Preview)
+      [ValidateRange(1,128)][int]$RoboThreads,[switch]$CompareFour,[switch]$Preview,
+      [ValidateSet('130','131')]$BaselineVersion='131',[switch]$Audit)
 $ErrorActionPreference='Stop'
 $exe=(Resolve-Path "$PSScriptRoot\..\build\DiskRescue.exe").Path
 if($Preview){$exe=(Resolve-Path "$PSScriptRoot\..\build\preview\DiskRescue.exe").Path}
@@ -55,7 +56,7 @@ $roboOptions=@()
 if($RoboThreads){$roboOptions+="/MT:$RoboThreads"}
 if($CompareFour){$methods+='Capped4'}
 if($Baseline){
-    $previous=(Resolve-Path "$PSScriptRoot\..\build\baseline-130\DiskRescue.exe").Path
+    $previous=(Resolve-Path "$PSScriptRoot\..\build\baseline-$BaselineVersion\DiskRescue.exe").Path
     $methods+='Previous'
 }
 if($Explorer){$methods+='Explorer'}
@@ -93,15 +94,17 @@ $results=for($round=0;$round -lt $Rounds;$round++){
         $seconds=if($method -eq 'Explorer'){[double]$elapsed}else{$watch.Elapsed.TotalSeconds}
         $files=([IO.DirectoryInfo]::new($result)).GetFiles()
         if($files.Count -ne $i -or ($files|Measure-Object Length -Sum).Sum -ne $total){throw 'Incorrect output size/count'}
-        if($Verify -and $method -notin 'DiskRescue','Previous','Capped4'){
+        $chargeHash=$Verify -and $method -notin 'DiskRescue','Previous','Capped4'
+        if($Audit -or $chargeHash){
             $hashTimer=[Diagnostics.Stopwatch]::StartNew()
             foreach($file in $files){
                 if((Get-FileHash $file.FullName).Hash -ne (Get-FileHash (Join-Path $src $file.Name)).Hash){throw 'Mismatch'}
             }
-            $seconds+=$hashTimer.Elapsed.TotalSeconds
+            if($chargeHash){$seconds+=$hashTimer.Elapsed.TotalSeconds}
         }
         [pscustomobject]@{Method=$method;Round=$round+1;Seconds=$seconds;MiBs=[Math]::Round($total/1MB/$seconds,2)}
-        Write-Host "$Case $method $round $($seconds.ToString('F3')) s"
+        $lanes=if($method -eq 'Robocopy'){$RoboThreads}elseif($method -ne 'Explorer'){(($data.Trim() -split '\n')[-1]|ConvertFrom-Json).Workers}
+        Write-Host "$Case $method $($round+1) $($seconds.ToString('F3')) s lanes=$lanes"
         if((Resolve-Path -LiteralPath $result).Path -ne $result -or !$result.StartsWith($dst+'\')){throw 'Unsafe path'}
         foreach($file in $files){
             if($file.DirectoryName -ne $result -or $file.Name -notmatch '^fixture-\d+\.bin$' -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected output'}
