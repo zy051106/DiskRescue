@@ -36,7 +36,7 @@ input.onchange = async () => {
   if (!file) return;
   pick.disabled = true;
   try {
-    if (file.size !== 7127560) throw Error();
+    if (file.size !== 7127933) throw Error();
     const bytes = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
     const hex = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
     if (hex !== document.querySelector('code').textContent.trim()) throw Error();
