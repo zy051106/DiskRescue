@@ -15,6 +15,7 @@ jobs:
           $scratch = Join-Path $env:LOCALAPPDATA ("DesktopCI-" + [guid]::NewGuid().ToString('N'))
           if ([IO.Path]::GetPathRoot($scratch) -ne 'C:\') { throw 'Expected local C: scratch' }
           $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Path $scratch).FullName
+          $env:DISKRESCUE_CI_FIXTURE='1'
           ./scripts/build.ps1 -Package
       - name: Record portable archive digest
         shell: pwsh
@@ -29,6 +30,7 @@ jobs:
           path: |
             build/DiskRescue-v1.4.0-beta-win-x64.zip
             build/SHA256SUMS.txt
+            build/disposable.dd
           if-no-files-found: error
   verify:
     needs: package
@@ -50,7 +52,7 @@ jobs:
           Expand-Archive $zip.FullName -DestinationPath unpacked
           Set-Location unpacked/DiskRescue
           $manifest = Get-Content download.json -Raw | ConvertFrom-Json
-          if ($manifest.asset -cne $zip.Name -or $manifest.checksums -cne 'SHA256SUMS.txt' -or !$manifest.draft) { throw 'Invalid download metadata' }
+          if ($manifest.asset -cne $zip.Name -or $manifest.checksums -cne 'SHA256SUMS.txt' -or $manifest.draft -isnot [bool] -or $manifest.draft -or $manifest.tag -cne 'v1.4.0-beta') { throw 'Invalid download metadata' }
           foreach ($file in 'LICENSE','NOTICE','THIRD_PARTY_NOTICES.md','README.md','README.zh-CN.md','docs/home.png','docs/transfer.png','AGENTS.md','llms.txt','controls.json','download.json') {
             if (!(Get-Item $file).Length) { throw "Missing or empty: $file" }
           }
@@ -65,5 +67,6 @@ jobs:
       - name: Test extracted forms and prepare isolated unsigned input (no submission)
         shell: pwsh
         run: |
-          ./scripts/test-portable.ps1 ./unpacked/DiskRescue
+          $env:TEMP = $env:TMP = $env:LOCALAPPDATA
+          ./scripts/test-portable.ps1 ./unpacked/DiskRescue -Image ./disposable.dd
           ./scripts/signing-preflight.ps1 ./unpacked/DiskRescue

@@ -34,6 +34,10 @@ try {
     if ($LASTEXITCODE) { throw 'Test build failed' }
     & "$tempTest\Tests.exe" $tempTest $dest
     if ($LASTEXITCODE) { throw 'Tests failed' }
+    if ($Package -and $env:DISKRESCUE_CI_FIXTURE -eq '1') {
+        & "$tempTest\Tests.exe" --export-test-image "$dest\disposable.dd"
+        if ($LASTEXITCODE) { throw 'Fixture export failed' }
+    }
     if (!$Package) { return }
     $zip=Join-Path $dest 'DiskRescue-v1.4.0-beta-win-x64.zip'
     $paths=@("$dest\DiskRescue.exe","$root\LICENSE","$root\NOTICE","$root\SECURITY.md","$root\THIRD_PARTY_NOTICES.md","$root\README.md","$root\README.zh-CN.md","$root\docs","$root\AGENTS.md","$root\llms.txt","$root\controls.json","$root\download.json")

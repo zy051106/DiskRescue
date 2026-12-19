@@ -118,6 +118,11 @@ class Tests {
         }finally{Jobs.Home=home;Preferences.English=en;}
     }
     [STAThread] public static int Main(string[] args){
+        if(args.Length==2&&args[0]=="--export-test-image"){
+            var bytes=Fixture().data;
+            using(var stream=new FileStream(args[1],FileMode.CreateNew,FileAccess.Write))stream.Write(bytes,0,bytes.Length);
+            return 0;
+        }
         if(args.Length==2&&args[0]=="--pdf-pages"){Health.BaseDir=Environment.CurrentDirectory;return Render.Worker(args);}
         try{
             string dir=args[0];Health.BaseDir=args[1];
@@ -177,7 +182,16 @@ class Tests {
             m.unplug=-1;
             new RecoveryEngine(m,null,new Counters(),CancellationToken.None){Reserve=0}.Sweep(0,m.Length,dir);
             var name=Directory.GetFiles(dir,"*.dd").Single();
-            using(var img=new ImageSource(name))Assert(Open(img).Root.Walk().Count()==10&&Blocks.Hash(m.data)==RecoveryEngine.Digest(name,CancellationToken.None),"raw image round trip");
+            using(var img=new ImageSource(name)){
+                var volume=Open(img);
+                Assert(volume.Root.Walk().Count()==10&&Blocks.Hash(m.data)==RecoveryEngine.Digest(name,CancellationToken.None),"raw image round trip");
+                var sample=volume.Root.Walk().Single(x=>x.Cluster==6);
+                var stats=new Counters();
+                var export=new RecoveryEngine(img,volume,stats,CancellationToken.None);
+                export.Run(new[]{sample},dir);
+                Assert(stats.Good==1&&stats.Failed==0&&File.ReadAllBytes(Path.Combine(export.Folder,"课程",sample.Name)).SequenceEqual(data),"disposable exFAT image fragmented recovery");
+            }
+            Assert(Blocks.Hash(m.data)==RecoveryEngine.Digest(name,CancellationToken.None),"disposable image unchanged after export");
             m.data[boot+3]=0;Assert(Open(m).RootId==4,"backup boot region");
             m.data[boot+6144+3]=0;
             try{Open(m);throw new Exception("bad boots");}catch(InvalidDataException){Console.WriteLine("PASS  both boots invalid");}

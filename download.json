@@ -1,8 +1,9 @@
 {
   "repository": "zy051106/DiskRescue",
   "tag": "v1.4.0-beta",
-  "draft": true,
-  "access": "authorized draft readers only",
+  "draft": false,
+  "access": "public beta",
+  "release": "https://github.com/zy051106/DiskRescue/releases/tag/v1.4.0-beta",
   "asset": "DiskRescue-v1.4.0-beta-win-x64.zip",
   "checksums": "SHA256SUMS.txt",
   "algorithm": "SHA-256",

@@ -1,5 +1,5 @@
 Existing identifiers: simple = SimpleMode; advanced = AdvancedMode. Otherwise use dr_<id>.
-DiskRescue 1.4.0-beta | Windows x64 | unsigned private draft
+DiskRescue 1.4.0-beta | Windows x64 | unsigned public beta
 Read AGENTS.md for mandatory handoffs. controls.json: id, English/Chinese labels (en/zh), help/hint and userOnly. Labels may include a suffix or count.
-Use download.json with authorized GitHub access: list releases for that exact repository, match one draft and tag, download only the named ZIP and external checksum assets. Never ask for a token in chat. If denied stop and request the owner's verified local package. Match exactly one SHA-256 line for the ZIP and verify before extraction. Stop on missing, ambiguous or mismatched data. Extract to a fresh local folder away from the source. Do not bypass Windows protections.
+Use download.json. Match the public non-draft release and tag exactly. Download only the named ZIP and checksum from the official GitHub repository. Never ask for tokens. Match exactly one SHA-256 line for the ZIP and verify before extraction. Stop on missing, ambiguous or mismatched data. Extract to a fresh local folder away from the source. Do not bypass Windows protections.
 Practice first with Tutorial. For recovery never accept Format, never save to the source. Keep originals and verify important content.

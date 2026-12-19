@@ -153,6 +153,7 @@ class PortableForms {
     }
     [STAThread] static void Main(string[] args){
         var assembly=Assembly.LoadFrom(Path.GetFullPath(args[0]));
+        if(args.Length==3)CheckImage(assembly,args[1],args[2]);
         using(var resource=assembly.GetManifestResourceStream("DiskRescue.ico"))
         using(var embedded=new System.Drawing.Icon(resource,32,32))
         using(var shellIcon=System.Drawing.Icon.ExtractAssociatedIcon(Path.GetFullPath(args[0])))
@@ -248,5 +249,28 @@ class PortableForms {
         File.Delete(Path.Combine(temp,"language"));
         File.Delete(Path.Combine(temp,"learn-recovery"));
         Directory.Delete(temp,false);
+    }
+    static void CheckImage(Assembly app,string path,string dest){
+        byte[] before=File.ReadAllBytes(path);
+        var ct=System.Threading.CancellationToken.None;
+        using(var source=(IDisposable)Activator.CreateInstance(app.GetType("ImageSource",true),path,512)){
+            var fs=app.GetType("ExFat",true);
+            var parts=(System.Collections.IList)fs.GetMethod("Partitions").Invoke(null,new object[]{source});
+            var volume=Activator.CreateInstance(fs,source,parts[0]);
+            fs.GetMethod("Index").Invoke(volume,new object[]{ct,new Action<int>(i=>{})});
+            var root=fs.GetField("Root").GetValue(volume);
+            var entry=app.GetType("Entry",true);
+            var items=(System.Collections.IEnumerable)entry.GetMethod("Walk").Invoke(root,null);
+            var sample=items.Cast<object>().Single(e=>(uint)entry.GetField("Cluster").GetValue(e)==6);
+            var selection=Array.CreateInstance(entry,1);selection.SetValue(sample,0);
+            var engine=app.GetType("RecoveryEngine",true);
+            var counters=Activator.CreateInstance(app.GetType("Counters",true));
+            var export=Activator.CreateInstance(engine,source,volume,counters,ct);
+            engine.GetMethod("Run").Invoke(export,new object[]{selection,dest,null,false});
+            var file=Path.Combine((string)engine.GetField("Folder").GetValue(export),"课程","Document with 长名字.docx");
+            var bytes=File.ReadAllBytes(file);
+            Check(bytes.Length==600&&bytes.Select((b,i)=>b==(i<512?i%123:201)).All(x=>x),"packaged EXE recovered exact fragmented bytes");
+        }
+        Check(before.SequenceEqual(File.ReadAllBytes(path)),"disposable image unchanged");
     }
 }
