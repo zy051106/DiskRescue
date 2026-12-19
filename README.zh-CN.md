@@ -1,10 +1,14 @@
 # DiskRescue · 文件传输与只读数据恢复
 
+**第一次使用？** 开始传输和开始恢复各有独立的新手教程。点击高亮按钮或选「下一步」看演示。关闭可稍后继续，跳过后也能点「新手教程」重看。模拟不会改动真实文件。恢复时请取消系统格式化提示，另存到另一块正常磁盘。
+
+[智能体协助边界](AGENTS.md) · [按钮说明](controls.json) · [下载清单](download.json)
+
 [Code signing policy（代码签名政策）](docs/code-signing.md) · 当前测试版未签名 · [第三方声明](THIRD_PARTY_NOTICES.md)
 
 [![Windows 与 Rust 测试](https://github.com/zy051106/DiskRescue/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/zy051106/DiskRescue/actions/workflows/build.yml)
 
-Windows x64 · 1.3.17-beta · 作者 zy051106 · Apache-2.0 · [English](README.md)
+Windows x64 · 1.4.0-beta · 作者 zy051106 · Apache-2.0 · [English](README.md)
 
 DiskRescue 是离线 Windows 桌面工具，可在健康磁盘间复制文件，也能从 exFAT 分区或镜像恢复数据，不会在原盘上修复分区。
 
@@ -14,25 +18,25 @@ DiskRescue 是离线 Windows 桌面工具，可在健康磁盘间复制文件，
 
 ## 使用便携版
 
-1. 按[测试版说明](docs/releases/1.3.17-beta.md)核对 Windows x64 便携包的 SHA-256。
+1. 按[测试版说明](docs/releases/1.4.0-beta.md)核对 Windows x64 便携包的 SHA-256。
 2. 完整解压到健康磁盘，保留与 `DiskRescue.exe` 同级的 `Tools` 文件夹。
 3. 以普通用户身份启动，右上角可切换简体中文。健康磁盘选 **Start Transfer**，exFAT 恢复或本地文件检测选 **Start Recovery**。
 
-![DiskRescue 1.3.17-beta 首页](docs/home.png)
+![DiskRescue 1.4.0-beta 首页](docs/home.png)
 
 ### 一键检测与修复的输出方式
 
-确认前可选模式。**简单模式（默认）** 完成后自动打开一个新总文件夹，按原目录整合，也包含电脑原件的校验副本。通过复检的修复件使用正式文件名，旧版和损坏文件以 .bak 保留，Office 锁文件标为 .tmp，部分内容标为 .salvaged 或 .partial.*。报告和续传记录在 _DiskRescue，仍可点「查看结果」。**高级模式** 保留五分类，电脑原件只读检测，正常文件不重复复制。两种模式均不改源文件，必要时缩短路径、禁用危险扩展名或给同名文件编号。简单模式（含续传）需要整批文件及修复件的空间，另预留 10 GiB。
+确认前可选模式。**简单模式（默认）** 完成后自动打开一个新总文件夹，按原文件夹整合，也包含电脑原件的校验副本。通过复检的修复件使用正式文件名，旧版和损坏文件以 .bak 保留，Office 锁文件标为 .tmp，部分内容标为 .salvaged 或 .partial.*。报告和续传记录在 _DiskRescue，仍可点「查看结果」。**高级模式** 保留五分类，电脑原件只读检测，正常文件不重复复制。两种模式均不改源文件，必要时缩短路径、禁用危险扩展名或给同名文件编号。简单模式（含续传）需要整批文件及修复件的空间，另预留 10 GiB。
 
 ### 长路径恢复与重试
 
-请选择源盘以外的短保存目录。路径过长时会自动生成短名称；原路径与实际位置记录在 Recovery.tsv。仅使用自己的可信日志：运行 DiskRescue.exe --retry-journal "C:\backup\Recovery.tsv" "C:\backup" 1（将 1 替换为已核对的 USB 磁盘编号）。授权只读助手后，仅重试同一卷的 ERROR 项。文件 ID 变动时仅匹配路径和大小唯一的活动文件。副本校验不代表源内容无损。如出现重复读取不一致，请停止读盘并考虑专业镜像恢复。
+请选择源盘以外的短保存文件夹。路径过长时会自动生成短名称；原路径与实际位置记录在 Recovery.tsv。仅使用自己的可信日志：运行 DiskRescue.exe --retry-journal "C:\backup\Recovery.tsv" "C:\backup" 1（将 1 替换为已核对的 USB 磁盘编号）。授权只读助手后，仅重试同一卷的 ERROR 项。文件 ID 变动时仅匹配路径和大小唯一的活动文件。副本校验不代表源内容无损。如出现重复读取不一致，请停止读盘并考虑专业镜像恢复。
 
 首次默认英文，自动记住语言选择。
 
 ## 文件传输（仅限健康的本地磁盘和 U 盘）
 
-点击 Start Transfer，拖入文件或文件夹，Browse 选择现有目标目录，再点击 Start Transfer 并确认清单。复制保留原件，同名自动编号。快速模式只核对大小，重要资料勾选 Verified Copy 做 SHA-256 内容校验。
+点击 Start Transfer，拖入文件或文件夹，Browse 选择现有目标文件夹，再点击 Start Transfer 并确认清单。复制保留原件，同名自动编号。快速模式只核对大小，重要资料勾选 Verified Copy 做 SHA-256 内容校验。
 
 ![文件传输](docs/transfer.png)
 
@@ -40,7 +44,7 @@ DiskRescue 是离线 Windows 桌面工具，可在健康磁盘间复制文件，
 
 ## 数据恢复（首页 Start Recovery）
 
-可从非系统 USB 或原始镜像提取 exFAT 目录，也可以直接检查电脑上的副本。软件离线运行，不上传文件。
+可从非系统 USB 或原始镜像提取 exFAT 文件夹，也可以直接检查电脑上的副本。软件离线运行，不上传文件。
 
 **测试版不等于硬件写保护。** 取消 Windows 格式化提示。不要在故障盘上安装软件或保存恢复结果。设备持续断开、容量异常时停止扫描。不可替代的数据请优先咨询专业机构。
 
@@ -49,8 +53,8 @@ DiskRescue 是离线 Windows 桌面工具，可在健康磁盘间复制文件，
 3. 勾选文件，选择另一块物理磁盘，额外预留 10 GiB。点击“一键检测与修复”，选择模式后确认一次。默认焦点在取消。
 4. 重要文档建议抽查，保留原件。不要运行恢复出的脚本和宏。程序不支持 NTFS/FAT32 文件提取或原盘修复。
 
-构建：安装 Visual Studio Build Tools 的 .NET 桌面组件、PowerShell 7 和 Windows tar。在仓库根目录运行 `./scripts/build.ps1 -Test`，打包用 `./scripts/build.ps1 -Package`。首次构建自动下载并校验依赖。测试只使用合成样本。
+构建：安装 Visual Studio Build Tools 的 .NET 桌面组件、PowerShell 7 和 Windows tar。在仓库根文件夹运行 `./scripts/build.ps1 -Test`，打包用 `./scripts/build.ps1 -Package`。首次构建自动下载并校验依赖。测试只使用合成样本。
 
-[Rust 实验程序](rust-engine/README.md) 独立于 1.3.17-beta 桌面版。桌面版不需要安装 Rust，也不包含实验程序。发布前请查看[源码发布清单](docs/source-release.md)。
+[Rust 实验程序](rust-engine/README.md) 独立于 1.4.0-beta 桌面版。桌面版不需要安装 Rust，也不包含实验程序。发布前请查看[源码发布清单](docs/source-release.md)。
 
 [恢复与续传说明](docs/recovery-guide.md) · [测试](docs/testing.md) · [安全说明](SECURITY.md)

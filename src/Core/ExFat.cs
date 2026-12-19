@@ -128,7 +128,7 @@ sealed class ExFat {
         if(salvage){
             data=Evidence(a,p)?a:Evidence(b,p)?b:null;
             if(data==null)throw new InvalidDataException("主备引导区均无法验证 / No reliable exFAT layout. "+p+"\r\n"+String.Join("\r\n",Report));
-            Warn("推断布局，仅供恢复。主备校验失败，已交叉验证分区、根目录及位图 / Inferred layout: both boots invalid");
+            Warn("推断布局，仅供恢复。主备校验失败，已交叉验证分区、根文件夹及位图 / Inferred layout: both boots invalid");
         }
         if(main&&backup&&Enumerable.Range(64,48).Any(x=>x!=106&&x!=107&&a[x]!=b[x]))
             Warn("主备参数不一致 / Boot regions differ");
@@ -232,7 +232,7 @@ sealed class ExFat {
                 if(bitmap!=null&&!Busy(c)&&!e.Suspect)Problem(e,"分配位图冲突 / Bitmap conflict");
             }
             if(!e.Directory)continue;
-            if(!visited.Add(c))throw new InvalidDataException("目录重复 / Repeated directory");
+            if(!visited.Add(c))throw new InvalidDataException("文件夹重复 / Repeated directory");
             for(int pos=0;pos<Unit;pos+=4194304){
                 var page=media.Read(Offset(c)+pos,Math.Min(Unit-pos,4194304));
                 for(int i=0;i<page.Length;i+=32){

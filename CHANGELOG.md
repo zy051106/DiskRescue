@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0-beta — Guided practice
+
+- Separate resumable transfer and recovery practice, bilingual button help and safety reminders.
+- Explicit read confirmations, machine-readable controls and private download instructions. No new transfer engine.
+
 ## 1.3.17-beta — Adaptive UI
 
 - Home, File Transfer and recovery controls adapt to available workspace. Narrow windows reflow controls; short windows scroll.

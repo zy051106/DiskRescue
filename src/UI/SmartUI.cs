@@ -106,7 +106,7 @@ partial class MainWindow {
         var grid=Grid(125,74,0,88,52);box.Controls.Add(grid);
         var modes=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(14,0,0,0)};
         var simple=new RadioButton{AutoSize=true,Checked=true,Name="SimpleMode",
-            Text=T("简单模式（默认） · 新建一个总文件夹，按原目录整合文件","Simple Mode (default) · One new folder with the original directory structure")};
+            Text=T("简单模式（默认） · 新建一个总文件夹，按原文件夹整合文件","Simple Mode (default) · One new folder with the original directory structure")};
         var advanced=new RadioButton{AutoSize=true,Name="AdvancedMode",
             Text=T("高级模式 · 原件、修复、部分救回、待检查、报告分开保存","Advanced Mode · Separate originals, repairs, partial results, review and reports")};
         modes.Controls.AddRange(new Control[]{simple,advanced});
@@ -117,7 +117,7 @@ partial class MainWindow {
         var items=new ListBox{Dock=DockStyle.Fill,HorizontalScrollbar=true,Margin=new Padding(14,0,14,0)};
         items.Items.AddRange(list.Select(e=>(Health.Temp(e.Name)?"[Temp] ":"")+(localPaths==null?e.PathInSource:localPaths[e])+"    "+Counters.Size(e.Size)).ToArray());
         var msg=new Label{Dock=DockStyle.Fill,Padding=new Padding(14,10,10,0),Text=T(
-            "清单包含所有已勾选的文件，包括其他目录。仅另存新副本，不覆盖原件。部分救回可能缺失内容。",
+            "清单包含所有已勾选的文件，包括其他文件夹。仅另存新副本，不覆盖原件。部分救回可能缺失内容。",
             "Includes checked files in other folders. New copies only. Partial results may omit content.")+
             (list.Any(x=>x.Deleted||x.Suspect)?"\r\n"+T("包含删除候选或异常记录，请仔细核对。","Includes deleted or suspect entries."):"")};
         var row=Flow();row.FlowDirection=FlowDirection.RightToLeft;row.Padding=new Padding(10,0,10,0);
@@ -126,6 +126,7 @@ partial class MainWindow {
         row.Controls.AddRange(new Control[]{go,cancel});box.CancelButton=cancel;box.AcceptButton=cancel;
         AddRow(grid,0,label);AddRow(grid,1,modes);AddRow(grid,2,items);AddRow(grid,3,msg);AddRow(grid,4,row);
         AdaptiveDialog.Fit(box,690,440);
+        Guide.Bind(box,en);
         box.Shown+=(s,e)=>cancel.Focus();return box;
     }
     void ResumeSmart(){
@@ -234,7 +235,7 @@ partial class MainWindow {
             });
             AddRow(grid,0,filters);AddRow(grid,1,rows);AddRow(grid,2,details);AddRow(grid,3,row);
             AdaptiveDialog.Fit(view,780,390);
-            filter(-1);view.ShowDialog(this);
+            filter(-1);Guide.Bind(view,en);view.ShowDialog(this);
         }
     }
 }

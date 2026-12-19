@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath $Folder).Path
 $exe=Get-Item -LiteralPath (Join-Path $root 'DiskRescue.exe')
 $v=$exe.VersionInfo
-if ($v.ProductName -cne 'DiskRescue' -or $v.ProductVersion -cne '1.3.17-beta' -or $v.FileVersion -cne '1.3.17.0') { throw 'Wrong release metadata' }
+if ($v.ProductName -cne 'DiskRescue' -or $v.ProductVersion -cne '1.4.0-beta' -or $v.FileVersion -cne '1.4.0.0') { throw 'Wrong release metadata' }
 if ((Get-AuthenticodeSignature $exe.FullName).Status -ne 'NotSigned') { throw 'Expected unsigned input' }
 $tools=Join-Path $root Tools
 $expected=Get-Content -LiteralPath "$PSScriptRoot/vendor.sha256"

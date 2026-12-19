@@ -463,7 +463,7 @@ sealed partial class TransferEngine {
     }
     public void Run(){
         dest=Guard.Target(Normalize(job.Target),-1);
-        if(!Directory.Exists(dest)||job.Inputs==null||job.Inputs.Length==0)throw new IOException("Select a source and existing destination / 请选择来源和现有目标目录");
+        if(!Directory.Exists(dest)||job.Inputs==null||job.Inputs.Length==0)throw new IOException("Select a source and existing destination / 请选择来源和现有目标文件夹");
         Bind(dest);Destination();
         var roots=job.Inputs.Select(Normalize).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         // One validation of a shared parent only while its directory chain
@@ -506,7 +506,7 @@ sealed partial class TransferEngine {
             if(Under(dest,s)||Under(Jobs.Home,s)||Under(dest,Jobs.Home)||s.Length==3||
                 job.Volumes[Root(s)]==job.Volumes[Root(dest)]&&Root(s)!=Root(dest)||
                 Under(Path.Combine(dest,Path.GetFileName(s)),s)&&Directory.Exists(s))
-                throw new IOException(T("Select a folder outside the source and job store; disk roots are not supported.","请选择源目录和任务库以外的目录，不支持整个盘符。"));
+                throw new IOException(T("Select a folder outside the source and job store; disk roots are not supported.","请选择源文件夹和任务库以外的文件夹，不支持整个盘符。"));
             if(!flatSelection&&!Directory.Exists(s)&&!File.Exists(s))throw new IOException("Source unavailable / 来源不可用: "+s);
         }
         foreach(string drive in roots.Select(Root).Distinct())max=Math.Min(max,Limit(drive,Root(dest)));
@@ -563,7 +563,7 @@ sealed partial class TransferEngine {
                     var p=roots[k];
                     string output=Path.Combine(dest,Path.GetFileName(p));
                     if(!flatSelection&&Directory.Exists(p)&&roots.Any(other=>Under(other,output)||Under(output,other)))
-                        throw new IOException(T("Input and output trees overlap.","输入和输出目录重叠。"));
+                        throw new IOException(T("Input and output trees overlap.","输入和输出文件夹重叠。"));
                     Scan(p,output,0,selected?[k],empty);
                 }
                 snapshot=null;indexParent=null;
@@ -1332,7 +1332,7 @@ sealed partial class TransferEngine {
         }
         if(pinnedLeaf!=null&&Path.GetDirectoryName(m.Dest)==pinnedLeaf){
             if((File.GetAttributes(pinnedLeaf)&(FileAttributes.ReparsePoint|FileAttributes.Directory))!=FileAttributes.Directory)
-                throw new IOException("Unsafe destination / 不安全的目标目录");
+                throw new IOException("Unsafe destination / 不安全的目标文件夹");
         }else if(pinnedMerge!=null){
             // The shared prefix is locked, but all directories beneath it still need validation.
             for(string d=Path.GetDirectoryName(m.Dest);d!=pinnedMerge;d=Path.GetDirectoryName(d)){
@@ -1388,7 +1388,7 @@ sealed partial class TransferEngine {
                             Check(m.Source);
                             // Ancestors remain pinned through Dispatch. Only the leaf can change.
                             if((File.GetAttributes(pinnedLeaf)&(FileAttributes.ReparsePoint|FileAttributes.Directory))!=FileAttributes.Directory)
-                                throw new IOException("Unsafe destination / 不安全的目标目录");
+                                throw new IOException("Unsafe destination / 不安全的目标文件夹");
                             long t=Stopwatch.GetTimestamp();
                             committed=Native.TryPublish(output,m.Dest);
                             Interlocked.Add(ref Status.RenameTicks,Stopwatch.GetTimestamp()-t);

@@ -357,7 +357,7 @@ static class Native {
                 pins.Add(h);
                 if(h.IsInvalid||!GetFileInformationByHandle(h,out HandleInfo i)){pins.Dispose();return null;}
                 if((i.Attributes&(uint)(FileAttributes.Directory|FileAttributes.ReparsePoint))!=(uint)FileAttributes.Directory)
-                    throw new IOException("Unsafe directory / 不安全的目录");
+                    throw new IOException("Unsafe directory / 不安全的文件夹");
             }
             return pins;
         }catch{pins.Dispose();throw;}

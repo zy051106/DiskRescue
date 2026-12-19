@@ -49,6 +49,37 @@ class PortableForms {
     static System.Collections.Generic.IEnumerable<Control> All(Control c){
         return c.Controls.Cast<Control>().SelectMany(x=>new[]{x}.Concat(All(x)));
     }
+    static void Hints(Control page){
+        foreach(var b in All(page).OfType<ButtonBase>())
+            if(string.IsNullOrWhiteSpace(b.AccessibleDescription))throw new Exception("No hint: "+b.Text);
+    }
+    static void Practice(Assembly app){
+        var type=app.GetType("Lesson",true);
+        var flags=BindingFlags.NonPublic|BindingFlags.Instance;
+        using(var f=(Form)Activator.CreateInstance(type,flags,null,new object[]{false},null)){
+            type.GetMethod("Render",flags).Invoke(f,null);
+            f.ShowInTaskbar=false;f.Opacity=0;f.Show();
+            Action<string> click=text=>{
+                type.GetField("last",flags).SetValue(f,0L);
+                All(f).OfType<Button>().Single(x=>x.Text.StartsWith(text,StringComparison.Ordinal)).PerformClick();
+            };
+            Func<int> step=()=>(int)type.GetField("step",flags).GetValue(f);
+            click("USB won't");
+            click("Format disk");
+            Check(step()==0&&All(f).Any(c=>c.Text.StartsWith("Try again")),"format is simulated and blocked");
+            click("Cancel");
+            All(f).OfType<Button>().Single(x=>x.Text=="Open USB").PerformClick();
+            Check(step()==1,"practice double-click guard");
+            click("简体中文");
+            Check(step()==1&&All(f).Any(c=>c.Text=="连接 USB"),"practice language preserves progress");
+            f.ClientSize=new System.Drawing.Size(385,335);
+            click("下一步");
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            while(step()==1&&clock.ElapsedMilliseconds<3000){Application.DoEvents();System.Threading.Thread.Sleep(20);}
+            Check(step()==2,"practice demonstration advances once");
+            click("跳过");
+        }
+    }
     [STAThread] static void Main(string[] args){
         var assembly=Assembly.LoadFrom(Path.GetFullPath(args[0]));
         var temp=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"RescueTest-"+Guid.NewGuid().ToString("N"))).FullName;
@@ -59,6 +90,7 @@ class PortableForms {
             Func<string,Button> button=s=>All(f).OfType<Button>().Single(b=>b.Text.Trim().StartsWith(s,StringComparison.Ordinal));
             Func<string,CheckBox> box=s=>All(f).OfType<CheckBox>().Single(b=>b.Text.Contains(s));
             Check(button("Start Recovery").Enabled,"home recovery entry");
+            Hints(f);Practice(assembly);
             ResizeMatrix(f,"Home");
             button("Start Transfer").PerformClick();
             Check(!button("Pause").Enabled&&!button("Cancel").Enabled&&!button("Skip").Enabled,"idle guards");
@@ -69,8 +101,10 @@ class PortableForms {
             Func<ListBox> list=()=>All(f).OfType<ListBox>().Single();
             Check(list().Items.Count==1,"deduplicate selection");
             ResizeMatrix(f,"Transfer");
+            Hints(f);
             button("简体中文").PerformClick();
             ResizeMatrix(f,"Chinese transfer");
+            Hints(f);
             Check(button("开始传输").Enabled&&box("SHA-256").Checked&&box("Robocopy").Checked&&list().Items.Count==1,"language preserves selection and options");
             pref.GetField("English").SetValue(null,true);
             pref.GetMethod("Load").Invoke(null,null);
@@ -95,6 +129,8 @@ class PortableForms {
                         if(!strip.ClientRectangle.Contains(item.Bounds))throw new Exception("Toolbar clipped: "+item.Text+" "+item.Bounds+" in "+strip.ClientSize);
             }
             Check(strips.Count==3,"three recovery toolbars wrap");
+            recovery.GetType().GetMethod("Translate",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(recovery,null);
+            Hints(recovery);
             var entry=assembly.GetType("Entry",true);
             var files=(System.Collections.IList)Activator.CreateInstance(typeof(System.Collections.Generic.List<>).MakeGenericType(entry));
             object sample=Activator.CreateInstance(entry);
@@ -122,6 +158,7 @@ class PortableForms {
             }
         }
         File.Delete(Path.Combine(temp,"language"));
+        File.Delete(Path.Combine(temp,"learn-recovery"));
         Directory.Delete(temp,false);
     }
 }

@@ -86,10 +86,42 @@ class Tests {
     static ExFat Open(IBlockSource m){
         var v=new ExFat(m,ExFat.Partitions(m).First());v.Index(CancellationToken.None,i=>{});return v;
     }
+    static void Practice(string dir){
+        string home=Jobs.Home;bool en=Preferences.English;
+        try{
+            Jobs.Home=Path.Combine(dir,"practice","Jobs");
+            Assert(Guide.Items.Select(x=>x.id).Distinct().Count()==Guide.Items.Length,"unique assistant ids");
+            foreach(var id in new[]{"usb","index","scan","read","create","copy","confirm","recover"})
+                Assert(Guide.Items.Single(x=>x.id==id).userOnly,"manual boundary "+id);
+            foreach(bool english in new[]{true,false}){
+                Preferences.English=english;
+                foreach(var entry in Lesson.Courses){
+                    bool copy=entry.Key=="copy"||entry.Key=="more";
+                    using(var f=new Lesson(copy)){
+                        f.Start(entry.Key);
+                        for(int i=0;i<entry.Value.Length;i++){
+                            using(var next=new Lesson(copy)){
+                                if(next.Restore()||next.step!=i||next.branch!=entry.Key)throw new Exception("progress lost");
+                            }
+                            f.Advance();
+                        }
+                        using(var next=new Lesson(copy))Assert(next.Restore(),"completed "+entry.Key+" "+english);
+                    }
+                }
+            }
+            using(var f=new Lesson(true)){
+                f.Start("copy");f.Advance();f.Advance();f.Advance();
+                using(var next=new Lesson(true))Assert(!next.Restore()&&next.step==3,"resume step four");
+                using(var other=new Lesson(false))Assert(other.Restore(),"independent recovery state");
+            }
+            Assert(!Directory.Exists(Jobs.Home),"practice did not create jobs");
+        }finally{Jobs.Home=home;Preferences.English=en;}
+    }
     [STAThread] public static int Main(string[] args){
         if(args.Length==2&&args[0]=="--pdf-pages"){Health.BaseDir=Environment.CurrentDirectory;return Render.Worker(args);}
         try{
             string dir=args[0];Health.BaseDir=args[1];
+            Practice(dir);
             var m=Fixture();var v=Open(m);
             Assert(v.RootId==4&&v.Volume.Start==16384&&v.Unit==512&&v.Allocated==5120,"MBR LBA32, exFAT bitmap");
             Assert(v.Root.Walk().Count()==10&&v.Warnings>=2,"invalid checksum skipped and cross-link identified");

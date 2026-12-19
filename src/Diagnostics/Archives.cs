@@ -36,7 +36,7 @@ partial class Health {
             if(entries==65535||UInt(b,last+16)==uint.MaxValue||Word(b,last+4)!=0)return Unknown("ZIP64 / multi-volume");
             if(UInt(b,last+16)<=last){central=true;pos=(int)UInt(b,last+16);}
         }
-        if(!central)errors.Add("目录丢失 / Missing central index");
+        if(!central)errors.Add("压缩索引丢失 / Missing central index");
         while(pos>=0&&pos<=b.Length-30&&(!central||count<entries)){
             ct.ThrowIfCancellationRequested();
             if(++count>5000)return Unknown("ZIP entry limit");
@@ -106,7 +106,7 @@ partial class Health {
                 }
             }
             if(Archive(p,ext,false).Status==State.Healthy)
-                return Partial(why+" · 重建并复检通过，原目录缺失，无法确认完整性 / Rebuilt; original completeness unknown");
+                return Partial(why+" · 重建并复检通过，原压缩索引缺失，无法确认完整性 / Rebuilt; original completeness unknown");
         }
         int saved=0;
         var shared=new List<string>();

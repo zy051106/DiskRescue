@@ -20,14 +20,14 @@ jobs:
         shell: pwsh
         working-directory: build
         run: |
-          $zip = Get-Item DiskRescue-v1.3.17-beta-win-x64.zip
+          $zip = Get-Item DiskRescue-v1.4.0-beta-win-x64.zip
           $hash = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($zip.Name)" | Set-Content SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: DiskRescue-win-x64
           path: |
-            build/DiskRescue-v1.3.17-beta-win-x64.zip
+            build/DiskRescue-v1.4.0-beta-win-x64.zip
             build/SHA256SUMS.txt
           if-no-files-found: error
   verify:
@@ -44,12 +44,14 @@ jobs:
       - name: Check the delivered archive on a fresh runner
         shell: pwsh
         run: |
-          $zip = Get-Item DiskRescue-v1.3.17-beta-win-x64.zip
+          $zip = Get-Item DiskRescue-v1.4.0-beta-win-x64.zip
           $hash = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash
           if ((Get-Content SHA256SUMS.txt -Raw).Trim() -ne "$hash  $($zip.Name)") { throw 'Archive mismatch' }
           Expand-Archive $zip.FullName -DestinationPath unpacked
           Set-Location unpacked/DiskRescue
-          foreach ($file in 'LICENSE','NOTICE','THIRD_PARTY_NOTICES.md','README.md','README.zh-CN.md','docs/home.png','docs/transfer.png') {
+          $manifest = Get-Content download.json -Raw | ConvertFrom-Json
+          if ($manifest.asset -cne $zip.Name -or $manifest.checksums -cne 'SHA256SUMS.txt' -or !$manifest.draft) { throw 'Invalid download metadata' }
+          foreach ($file in 'LICENSE','NOTICE','THIRD_PARTY_NOTICES.md','README.md','README.zh-CN.md','docs/home.png','docs/transfer.png','AGENTS.md','llms.txt','controls.json','download.json') {
             if (!(Get-Item $file).Length) { throw "Missing or empty: $file" }
           }
           [Reflection.AssemblyName]::GetAssemblyName((Resolve-Path DiskRescue.exe).Path)

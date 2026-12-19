@@ -32,6 +32,7 @@ static class Program {
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException+=(o,e)=>MessageBox.Show(e.Exception.Message,"DiskRescue");
         Preferences.Load();
+        Lesson.AutoStart=true;
         Application.Run(new Shell());
     }
 }
@@ -126,7 +127,7 @@ partial class MainWindow:Form {
     }
     void AddRow(TableLayoutPanel layout,int row,Control c){layout.Controls.Add(c,0,row);}
     public MainWindow(){
-        Text="DiskRescue   •   Data Recovery   |   1.3.17-beta   ·   zy051106";Font=normal;BackColor=light;ForeColor=navy;
+        Text="DiskRescue   •   Data Recovery   |   1.4.0-beta   ·   zy051106";Font=normal;BackColor=light;ForeColor=navy;
         StartPosition=FormStartPosition.CenterScreen;MinimumSize=new Size(700,510);Size=new Size(1270,815);
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
@@ -139,9 +140,12 @@ partial class MainWindow:Form {
         var banner=new Panel{Dock=DockStyle.Fill,BackColor=navy,Margin=Padding.Empty,Padding=new Padding(16,0,15,0)};
         var brand=new Label{Dock=DockStyle.Left,Text="DiskRescue",Width=150,Font=head,ForeColor=Color.White,TextAlign=ContentAlignment.MiddleLeft};
         caption.Dock=DockStyle.Fill;caption.ForeColor=Color.FromArgb(131,225,207);caption.TextAlign=ContentAlignment.MiddleLeft;
-        Term(caption,"  exFAT    /    只读磁盘诊断与恢复","  exFAT    /    READ-ONLY DIAGNOSTICS & RECOVERY");
+        Term(caption,"保存到另一块磁盘，避免覆盖原件","Save to another disk to protect originals.");
         var lang=B("English","简体中文",100,()=>{en=!en;Preferences.Set(en);Translate();});lang.Dock=DockStyle.Right;
-        var lp=new Panel{Dock=DockStyle.Right,Width=100,Padding=new Padding(0,14,0,14)};lp.Controls.Add(lang);
+        var tutorial=B("新手教程","Tutorial",110,()=>Lesson.Open(this,false,true));
+        tutorial.Dock=DockStyle.Left;
+        var lp=new Panel{Dock=DockStyle.Right,Width=216,Padding=new Padding(0,14,0,14)};
+        lp.Controls.AddRange(new Control[]{tutorial,lang});
         banner.Controls.AddRange(new Control[]{caption,brand,lp});AddRow(layout,0,banner);
         var row=Flow();row.Padding=new Padding(9,2,0,0);AddRow(layout,1,row);
         devices.DropDownStyle=parts.DropDownStyle=ComboBoxStyle.DropDownList;
@@ -251,8 +255,9 @@ partial class MainWindow:Form {
     }
     void Translate(){
         foreach(var t in terms)t.Item1.Text=T(t.Item2,t.Item3);
+        Guide.Bind(this,en);
         files.Columns.Clear();
-        string[] names=en?new[]{"File name","Size","Modified","Status","Cluster","Source folder"}:new[]{"文件名","大小","修改时间","状态","起始簇","所在目录"};
+        string[] names=en?new[]{"File name","Size","Modified","Status","Cluster","Source folder"}:new[]{"文件名","大小","修改时间","状态","起始簇","所在文件夹"};
         int[] width={252,100,139,145,85,320};for(int i=0;i<6;i++)files.Columns.Add(names[i],width[i]*DeviceDpi/96);
         SizeColumns();
         DisplayFiles();Totals();
@@ -289,6 +294,7 @@ partial class MainWindow:Form {
     }
     void OpenUsb(){
         var u=devices.SelectedItem as Usb;if(u==null)return;
+        if(!Guide.Approve(this,en,Guide.Name("usb",en),u.ToString()))return;
         Run((ct,p)=>new UsbSource(u),opened=>{
             Preferences.Protected.Add(u.Number);
             BeginInvoke(new Action(()=>Connect(opened,u.ToString())));
@@ -300,12 +306,13 @@ partial class MainWindow:Form {
     }
     void Index(){
         var part=parts.SelectedItem as Part;if(part==null){status.Text=T("请先连接磁盘","Open a disk first");return;}
+        if(!Guide.Approve(this,en,Guide.Name("index",en),info+"\r\n"+part))return;
         ClearIndex();
         Run((ct,p)=>{
             var v=new ExFat(source,part);v.Index(ct,n=>p.Current="Index / 索引  "+n.ToString("N0"));return v;
         },v=>{
             fs=v;diagnosis.Text=info+part+"\r\n"+String.Join("\r\n",v.Report);
-            PopulateTree();status.Text=T("索引完成，勾选文件夹可包含所有子目录","Index ready. Check folders to include subfolders.");
+            PopulateTree();status.Text=T("索引完成，勾选文件夹可包含所有子文件夹","Index ready. Check folders to include subfolders.");
         });
     }
     void TickProgress(){
@@ -425,7 +432,7 @@ partial class MainWindow:Form {
             files.Items.Clear();
             int n=0;
             foreach(var e in rows){
-                if(++n>15000){status.Text=T("仅显示前 15,000 行，请缩小搜索范围。全选目录仍包含全部文件","View limited to 15,000. Refine search. Select tree includes all files.");break;}
+                if(++n>15000){status.Text=T("仅显示前 15,000 行，请缩小搜索范围。全选文件夹仍包含全部文件","View limited to 15,000. Refine search. Select tree includes all files.");break;}
                 string flag=e.Suspect?T("有异常","Warning"):e.Deleted?T("删除候选","Deleted"):e.Directory?T("文件夹","Folder"):T("已索引","Indexed");
                 var item=new ListViewItem(new[]{e.Name,e.Directory?"—":Counters.Size(e.Size),e.Time==default(DateTime)?"":e.Time.ToString("yyyy-MM-dd HH:mm"),flag,e.Cluster.ToString(),e.PathInSource.Substring(0,e.PathInSource.LastIndexOf('/'))}){
                     Tag=e,Checked=selected.Contains(e),ForeColor=e.Suspect||e.Deleted?Color.DarkOrange:navy,ToolTipText=e.Issue};
@@ -494,7 +501,7 @@ partial class MainWindow:Form {
                         }catch(Exception ex){MessageBox.Show(box,ex.Message,"DiskRescue");}
                     };
                 }
-                box.ShowDialog(this);bmp?.Dispose();
+                Guide.Bind(box,en);box.ShowDialog(this);bmp?.Dispose();
             }
         });
     }
@@ -512,7 +519,7 @@ partial class MainWindow:Form {
         string msg=info+"\r\n"+count.Text+"\r\n→ "+path+"\r\n"+T("当前可用 ","Free now ")+Counters.Size(available);
         if(n>available-(10L<<30))msg+="\r\n"+T("空间不足以一次完成。先导出能放下的文件，之后可换盘续传。","Partial batch only. Resume on another drive when space is low.");
         if(list.Any(e=>e.Deleted))msg+="\r\n"+T("包含已删除记录，其内容可能已被覆盖。","Deleted records included. Contents may have been overwritten.");
-        if(MessageBox.Show(this,msg,T("确认恢复到新目录","Recover to new folder"),MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
+        if(MessageBox.Show(this,msg,T("确认恢复到新文件夹","Recover to new folder"),MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
         string prior=journal;
         Run((ct,p)=>{
             var job=new RecoveryEngine(source,fs,p,ct);
@@ -545,6 +552,7 @@ partial class MainWindow:Form {
             var ok=new Button{Text=T("开始检测","Start"),DialogResult=DialogResult.OK,Left=235,Top=130,Width=174,Height=35};
             form.Controls.AddRange(new Control[]{new Label{Left=22,Top=24,Width=399,Text=T("起始 LBA                                       结束 LBA（含）","First LBA                                      Last LBA (inclusive)")},first,last,ok,
                 new Label{Left=22,Top=95,Width=405,Text=T("全盘检测会增加读取量，重要资料建议先导出。","Recover essential files before a full read test.")}});
+            Guide.Bind(form,en);
             if(form.ShowDialog(this)!=DialogResult.OK)return;
             long offset=(long)first.Value*source.Sector,length=((long)last.Value-(long)first.Value+1)*source.Sector;
             Sweep(offset,length,null);
@@ -554,7 +562,7 @@ partial class MainWindow:Form {
         if(source==null){status.Text=T("请先打开来源","Open a source first");return;}
         var path=Guard.Target(dest.Text,source.Disk);
         if(!Guard.Room(path,source.Length+1048576,10L<<30))throw new NoSpace();
-        if(MessageBox.Show(this,info+"→ "+path+"\r\n"+Counters.Size(source.Length),T("确认创建镜像","Create image"),MessageBoxButtons.OKCancel)==DialogResult.OK)
+        if(Guide.Approve(this,en,Guide.Name("create",en),info+"→ "+path+"\r\n"+Counters.Size(source.Length)))
             Sweep(0,source.Length,path);
     }
     void Sweep(long off,long n,string path){

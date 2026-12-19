@@ -23,7 +23,7 @@ static class Guard {
         if(ext.Length>20)ext=".disabled";
         string shortName="long-"+Blocks.Key(id).Substring(0,24)+ext;
         if(root.Length+1+shortName.Length>243)
-            throw new PathTooLongException("Choose a shorter output root / 请使用更短的保存目录");
+            throw new PathTooLongException("Choose a shorter output root / 请使用更短的保存文件夹");
         return Child(root,shortName);
     }
     public static string Target(string path,int source) {

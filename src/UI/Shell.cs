@@ -42,7 +42,7 @@ sealed class Shell:Form {
     TransferRequest request;
     readonly List<Control> controls=new List<Control>();
     public Shell(){
-        Text="DiskRescue    /    1.3.17-beta";Font=small;ForeColor=navy;BackColor=light;
+        Text="DiskRescue    /    1.4.0-beta";Font=small;ForeColor=navy;BackColor=light;
         StartPosition=FormStartPosition.CenterScreen;
         AutoScaleMode=AutoScaleMode.None;
         using(var g=CreateGraphics())scale=g.DpiX/96f;
@@ -81,17 +81,20 @@ sealed class Shell:Form {
         var banner=PanelAt(content,0,0,1020,68,navy);
         var brand=L(banner,"DiskRescue",28,0,200,65,big,Color.White);
         var section=L(banner,page?T("FILE TRANSFER","文件传输"):T("WORKSPACE","工作台"),241,2,270,65,small,Color.FromArgb(121,228,203));
+        var lesson=page?B(banner,T("Tutorial","新手教程"),0,16,115,()=>Lesson.Open(this,true,true)):null;
         if(page)home=B(banner,T("← Home","← 首页"),716,16,120,()=>Build(false));
         language=B(banner,T("简体中文","English"),856,16,135,()=>{Preferences.Set(!Preferences.English);Build(page);});
         arrange=(w,h)=>{
             Place(banner,0,0,w,68);
-            Place(brand,24,0,205,66);
-            section.Visible=w>=760;
-            if(section.Visible)Place(section,234,0,w-550,66);
+            Place(brand,16,0,Math.Min(205,w-430),66);
+            section.Visible=w>=930;
+            if(section.Visible)Place(section,234,0,w-660,66);
+            if(page)Place(lesson,w-412,15,116,38);
             if(page)Place(home,w-288,15,120,38);
             Place(language,w-154,15,130,38);
         };
         if(page)Transfer(content);else Dashboard(content);
+        Guide.Bind(content,Preferences.English);
         body.ResumeLayout(true);
         Reflow();
     }
@@ -135,6 +138,7 @@ sealed class Shell:Form {
             var description=L(card,copy?T("Copy files between healthy disks and USB drives. Resume interrupted copies or verify with SHA-256.","在正常磁盘与 U 盘间复制，支持断点续传及 SHA-256 校验。"):
                 T("Read exFAT media, create disk images or check local\ncopies. Use this for RAW or damaged USB drives.","提取 exFAT 文件、制作镜像或检查本地副本。RAW 或故障盘请选此项。"),22,56,434,57,small,gray);
             var launch=B(card,copy?T("Start Transfer  →","开始传输  →"):T("Start Recovery  →","开始恢复  →"),22,130,196,()=>{
+                if(Lesson.AutoStart&&!Lesson.Open(this,copy,false))return;
                 if(copy){Build(true);return;}
                 using(var view=new MainWindow())view.ShowDialog(this);
                 Build(false);
@@ -166,7 +170,7 @@ sealed class Shell:Form {
         recents.DoubleClick+=(s,e)=>resume();
         var resumeButton=B(p,T("Resume / retry selected","继续 / 重试所选任务"),28,600,228,resume);
         var logs=B(p,T("Show logs","查看日志"),270,600,140,()=>{if(Directory.Exists(Jobs.Home))Process.Start("explorer.exe","\""+Jobs.Home+"\"");});
-        var footer=L(p,"DiskRescue   1.3.17-beta     /     zy051106",29,654,790,31,small,gray);
+        var footer=L(p,"DiskRescue   1.4.0-beta     /     zy051106",29,654,790,31,small,gray);
         arrange+=(w,h)=>{
             Place(title,28,80,w-56,52);
             Place(subtitle,30,132,w-60,30);
@@ -225,14 +229,14 @@ sealed class Shell:Form {
         var addFiles=B(card,T("+ Files","添加文件"),230,12,120,()=>{
             using(var d=new OpenFileDialog{Multiselect=true})if(d.ShowDialog()==DialogResult.OK)Add(d.FileNames);
         });
-        var addFolder=B(card,T("+ Folder","添加目录"),360,12,128,()=>Browse(true));
+        var addFolder=B(card,T("+ Folder","添加文件夹"),360,12,128,()=>Browse(true));
         var removeButton=B(card,T("Remove","移除"),498,12,120,()=>{
             var remove=new HashSet<string>(list.SelectedItems.Cast<string>(),StringComparer.OrdinalIgnoreCase);
             sources.RemoveAll(remove.Contains);Reset();
         });
         var clear=B(card,T("Clear","清空"),628,12,110,()=>{sources.Clear();Reset();});
-        var swap=B(card,T("Swap folders","交换目录"),748,12,194,()=>{
-            if(sources.Count!=1||target==""||!Directory.Exists(sources[0]))throw new IOException(T("Select one source folder and a destination.","请选择单个来源文件夹和目标目录。"));
+        var swap=B(card,T("Swap folders","交换文件夹"),748,12,194,()=>{
+            if(sources.Count!=1||target==""||!Directory.Exists(sources[0]))throw new IOException(T("Select one source folder and a destination.","请选择单个来源文件夹和目标文件夹。"));
             var a=sources[0];sources[0]=target;target=a;Reset();
         });
         list=new ListBox{Left=22,Top=62,Width=920,Height=91,IntegralHeight=false,AllowDrop=true,SelectionMode=SelectionMode.MultiExtended,HorizontalScrollbar=true};
@@ -359,17 +363,17 @@ sealed class Shell:Form {
     async void UpdateList(){
         int current=++version;
         list.BeginUpdate();list.Items.Clear();list.Items.AddRange(sources.ToArray());list.EndUpdate();
-        destination.Text=target.Length==0?T("Select a local folder","选择本地目录"):target;
+        destination.Text=target.Length==0?T("Select a local folder","选择本地文件夹"):target;
         phase.Text=selectionId!=null?T("Resume or retry unfinished files","继续或重试未完成文件"):T("Ready to copy","等待复制");
-        detail.Text=T("Drop files or folders onto the source list. Use Data Recovery for damaged drives.","拖放文件或目录到来源列表。故障盘请使用数据恢复。");
-        if(preferRobo)detail.Text=T("Robocopy: one flat folder, 64+ small files, new output on the system SSD. Other tasks use DiskRescue.","Robocopy：系统 SSD 上的单层文件夹，至少 64 个小文件且目标目录为新建。其他情况使用自主引擎。");
+        detail.Text=T("Drop files or folders onto the source list. Use Data Recovery for damaged drives.","拖放文件或文件夹到来源列表。故障盘请使用数据恢复。");
+        if(preferRobo)detail.Text=T("Robocopy: one flat folder, 64+ small files, new output on the system SSD. Other tasks use DiskRescue.","Robocopy：系统 SSD 上的单层文件夹，至少 64 个小文件且目标文件夹为新建。其他情况使用自主引擎。");
         string path=target;var picks=sources.ToArray();
         totals.Text=picks.Length+T(" selected"," 项已选择");
         try{
             string info=await Task.Run(()=>{
                 var bytes=SelectionBytes(picks,()=>current!=version);
                 if(current!=version)return "";
-                return (!bytes.HasValue?T("Folders counted at start","启动时统计目录"):Counters.Size(bytes.Value))+
+                return (!bytes.HasValue?T("Folders counted at start","启动时统计文件夹"):Counters.Size(bytes.Value))+
                     (path==""?"":"     "+T("Free: ","可用：")+Counters.Size(new DriveInfo(Path.GetPathRoot(path)).AvailableFreeSpace));
             });
             if(current==version&&!active)totals.Text+="     ·     "+info;
@@ -426,7 +430,7 @@ sealed class Shell:Form {
     }
     async void Begin(){
         if(active||sources.Count==0||target.Length==0){
-            if(!active)detail.Text=T("Select a source and destination first.","请先选择来源和目标目录。");return;
+            if(!active)detail.Text=T("Select a source and destination first.","请先选择来源和目标文件夹。");return;
         }
         string exe=Application.ExecutablePath;
         Task<Process> pending=null;
@@ -445,6 +449,7 @@ sealed class Shell:Form {
                 if(c.Top>=270)c.Anchor=AnchorStyles.Bottom|AnchorStyles.Right|(c is Button?AnchorStyles.None:AnchorStyles.Left);
             }
             AdaptiveDialog.Fit(review,740,430);
+            Guide.Bind(review,Preferences.English);
             review.Shown+=(s,e)=>back.Focus();
 #if TRANSFER_PREVIEW
             if(PrepareOnReview(Environment.GetEnvironmentVariable("DISKRESCUE_PREPARE_WORKER")))
