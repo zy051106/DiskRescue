@@ -31,4 +31,4 @@
     if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw 'Signature or timestamp missing' }
     if ($sig.SignerCertificate.GetCertHashString('SHA256') -ne $env:EXPECTED_CERT_SHA256) { throw 'Unexpected certificate' }
     $v = $items[0].VersionInfo
-    if ($v.ProductName -cne 'DiskRescue' -or $v.ProductVersion -cne '1.3.16-beta') { throw 'Unexpected product' }
+    if ($v.ProductName -cne 'DiskRescue' -or $v.ProductVersion -cne '1.3.17-beta') { throw 'Unexpected product' }

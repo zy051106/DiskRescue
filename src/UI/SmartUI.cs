@@ -124,7 +124,9 @@ partial class MainWindow {
         var cancel=new Button{Text=T("取消","Cancel"),DialogResult=DialogResult.Cancel,Size=new Size(115,36),TabIndex=0};
         var go=new Button{Text=T("确认并开始","Confirm and start"),DialogResult=DialogResult.OK,Size=new Size(175,36),BackColor=teal,ForeColor=Color.White,FlatStyle=FlatStyle.Flat,TabIndex=1};
         row.Controls.AddRange(new Control[]{go,cancel});box.CancelButton=cancel;box.AcceptButton=cancel;
-        AddRow(grid,0,label);AddRow(grid,1,modes);AddRow(grid,2,items);AddRow(grid,3,msg);AddRow(grid,4,row);box.Shown+=(s,e)=>cancel.Focus();return box;
+        AddRow(grid,0,label);AddRow(grid,1,modes);AddRow(grid,2,items);AddRow(grid,3,msg);AddRow(grid,4,row);
+        AdaptiveDialog.Fit(box,690,440);
+        box.Shown+=(s,e)=>cancel.Focus();return box;
     }
     void ResumeSmart(){
         using(var d=new OpenFileDialog{Filter="Smart Recovery|Local.drt;Recovery.tsv",InitialDirectory=dest.Text}){
@@ -231,6 +233,7 @@ partial class MainWindow {
                 BeginInvoke(new Action(()=>{try{StartSmart();}catch(Exception ex){Error(ex);}}));
             });
             AddRow(grid,0,filters);AddRow(grid,1,rows);AddRow(grid,2,details);AddRow(grid,3,row);
+            AdaptiveDialog.Fit(view,780,390);
             filter(-1);view.ShowDialog(this);
         }
     }

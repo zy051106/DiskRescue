@@ -4,7 +4,7 @@
 
 [![Windows 与 Rust 测试](https://github.com/zy051106/DiskRescue/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/zy051106/DiskRescue/actions/workflows/build.yml)
 
-Windows x64 · 1.3.16-beta · 作者 zy051106 · Apache-2.0 · [English](README.md)
+Windows x64 · 1.3.17-beta · 作者 zy051106 · Apache-2.0 · [English](README.md)
 
 DiskRescue 是离线 Windows 桌面工具，可在健康磁盘间复制文件，也能从 exFAT 分区或镜像恢复数据，不会在原盘上修复分区。
 
@@ -14,11 +14,11 @@ DiskRescue 是离线 Windows 桌面工具，可在健康磁盘间复制文件，
 
 ## 使用便携版
 
-1. 按[测试版说明](docs/releases/1.3.16-beta.md)核对 Windows x64 便携包的 SHA-256。
+1. 按[测试版说明](docs/releases/1.3.17-beta.md)核对 Windows x64 便携包的 SHA-256。
 2. 完整解压到健康磁盘，保留与 `DiskRescue.exe` 同级的 `Tools` 文件夹。
 3. 以普通用户身份启动，右上角可切换简体中文。健康磁盘选 **Start Transfer**，exFAT 恢复或本地文件检测选 **Start Recovery**。
 
-![DiskRescue 1.3.16-beta 首页](docs/home.png)
+![DiskRescue 1.3.17-beta 首页](docs/home.png)
 
 ### 一键检测与修复的输出方式
 
@@ -51,6 +51,6 @@ DiskRescue 是离线 Windows 桌面工具，可在健康磁盘间复制文件，
 
 构建：安装 Visual Studio Build Tools 的 .NET 桌面组件、PowerShell 7 和 Windows tar。在仓库根目录运行 `./scripts/build.ps1 -Test`，打包用 `./scripts/build.ps1 -Package`。首次构建自动下载并校验依赖。测试只使用合成样本。
 
-[Rust 实验程序](rust-engine/README.md) 独立于 1.3.16-beta 桌面版。桌面版不需要安装 Rust，也不包含实验程序。发布前请查看[源码发布清单](docs/source-release.md)。
+[Rust 实验程序](rust-engine/README.md) 独立于 1.3.17-beta 桌面版。桌面版不需要安装 Rust，也不包含实验程序。发布前请查看[源码发布清单](docs/source-release.md)。
 
 [恢复与续传说明](docs/recovery-guide.md) · [测试](docs/testing.md) · [安全说明](SECURITY.md)

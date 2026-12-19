@@ -6,6 +6,42 @@ using System.Reflection;
 using System.Windows.Forms;
 
 class PortableForms {
+    static void CheckBounds(Control parent){
+        foreach(Control c in parent.Controls){
+            if(!c.Visible)continue;
+            if(!parent.ClientRectangle.Contains(c.Bounds))
+                throw new Exception("Outside "+parent.ClientSize+": "+c.Text+" "+c.Bounds);
+            foreach(Control peer in parent.Controls)
+                if(peer!=c&&peer.Visible&&peer.Bounds.IntersectsWith(c.Bounds))
+                    throw new Exception("Overlap: "+peer.Text+" / "+c.Text);
+            if(c is Panel)CheckBounds(c);
+        }
+    }
+    static void ResizeMatrix(Form f,string page){
+        // Simulate logical geometry only. No OS display setting is changed.
+        var field=f.GetType().GetField("scale",BindingFlags.Instance|BindingFlags.NonPublic);
+        var original=field.GetValue(f);
+        var size=f.ClientSize;
+        var min=f.MinimumSize;
+        f.MinimumSize=System.Drawing.Size.Empty;
+        foreach(float ratio in new[]{1f,1.25f,1.5f,1.75f,2f}){
+            field.SetValue(f,ratio);
+            int small=0;
+            foreach(int width in new[]{620,739,740,799,800,969,970,1040,1370,810,620}){
+                f.ClientSize=new System.Drawing.Size(width,width==1370?920:560);
+                f.PerformLayout();
+                var canvas=f.Controls[0].Controls[0];
+                CheckBounds(canvas);
+                var list=All(f).OfType<ListBox>().Single();
+                if(list.Height<30||list.Width<200)throw new Exception("List unusable");
+                if(width==620)small=list.Height;
+                if(width==1370&&ratio==1&&list.Height<=small)throw new Exception("List did not grow");
+            }
+        }
+        field.SetValue(f,original);
+        f.MinimumSize=min;f.ClientSize=size;
+        Check(true,page+" responsive bounds and 5 scale factors");
+    }
     static void Check(bool ok,string name){
         if(!ok)throw new Exception(name);
         Console.WriteLine("PASS "+name);
@@ -23,6 +59,7 @@ class PortableForms {
             Func<string,Button> button=s=>All(f).OfType<Button>().Single(b=>b.Text.Trim().StartsWith(s,StringComparison.Ordinal));
             Func<string,CheckBox> box=s=>All(f).OfType<CheckBox>().Single(b=>b.Text.Contains(s));
             Check(button("Start Recovery").Enabled,"home recovery entry");
+            ResizeMatrix(f,"Home");
             button("Start Transfer").PerformClick();
             Check(!button("Pause").Enabled&&!button("Cancel").Enabled&&!button("Skip").Enabled,"idle guards");
             box("SHA-256").Checked=true;
@@ -31,7 +68,9 @@ class PortableForms {
             add.Invoke(f,new object[]{new[]{args[0],args[0]}});
             Func<ListBox> list=()=>All(f).OfType<ListBox>().Single();
             Check(list().Items.Count==1,"deduplicate selection");
+            ResizeMatrix(f,"Transfer");
             button("简体中文").PerformClick();
+            ResizeMatrix(f,"Chinese transfer");
             Check(button("开始传输").Enabled&&box("SHA-256").Checked&&box("Robocopy").Checked&&list().Items.Count==1,"language preserves selection and options");
             pref.GetField("English").SetValue(null,true);
             pref.GetMethod("Load").Invoke(null,null);
@@ -47,6 +86,15 @@ class PortableForms {
         }
         // Construct but do not show the main recovery screen: no device enumeration.
         using(var recovery=(Form)Activator.CreateInstance(assembly.GetType("MainWindow",true))){
+            var strips=All(recovery).OfType<FlowLayoutPanel>().Where(p=>p.Parent is TableLayoutPanel).ToList();
+            foreach(int w in new[]{710,860,1180,1500,740}){
+                recovery.ClientSize=new System.Drawing.Size(w,620);
+                recovery.PerformLayout();
+                foreach(var strip in strips)
+                    foreach(Control item in strip.Controls)
+                        if(!strip.ClientRectangle.Contains(item.Bounds))throw new Exception("Toolbar clipped: "+item.Text+" "+item.Bounds+" in "+strip.ClientSize);
+            }
+            Check(strips.Count==3,"three recovery toolbars wrap");
             var entry=assembly.GetType("Entry",true);
             var files=(System.Collections.IList)Activator.CreateInstance(typeof(System.Collections.Generic.List<>).MakeGenericType(entry));
             object sample=Activator.CreateInstance(entry);
@@ -59,6 +107,13 @@ class PortableForms {
                 Check(dialog.AcceptButton==dialog.CancelButton&&dialog.AcceptButton.DialogResult==DialogResult.Cancel,"Enter defaults to cancel");
                 Check(dialog.Tag.ToString()=="Simple","default simple mode");
                 dialog.ShowInTaskbar=false;dialog.Opacity=0;dialog.Show();
+                dialog.ClientSize=new System.Drawing.Size(550,365);
+                var viewport=(Panel)dialog.Controls[0];
+                var back=(Button)dialog.CancelButton;
+                viewport.ScrollControlIntoView(back);
+                Check(viewport.ClientRectangle.Contains(viewport.RectangleToClient(back.RectangleToScreen(back.ClientRectangle))),"cancel reachable on short screen");
+                dialog.ClientSize=new System.Drawing.Size(980,700);
+                Check(viewport.Controls[0].Height>=680,"recovery review expands");
                 Check(All(dialog).OfType<Label>().Any(l=>l.Text.Contains("suspect")||l.Text.Contains("异常记录")),"suspect entry warning");
                 All(dialog).OfType<RadioButton>().Single(r=>r.Name=="AdvancedMode").Checked=true;
                 Check(dialog.Tag.ToString()=="Advanced","advanced mode selection");

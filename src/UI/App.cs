@@ -35,6 +35,32 @@ static class Program {
         Application.Run(new Shell());
     }
 }
+static class AdaptiveDialog {
+    // Preserve a usable logical content size even on short, high-DPI screens.
+    public static void Fit(Form dialog,int minWidth,int minHeight){
+        var viewport=new Panel{Dock=DockStyle.Fill,AutoScroll=true};
+        var content=new Panel{Size=dialog.ClientSize};
+        content.Controls.AddRange(dialog.Controls.Cast<Control>().ToArray());
+        viewport.Controls.Add(content);
+        dialog.Controls.Add(viewport);
+        dialog.AutoScaleDimensions=new SizeF(96,96);
+        dialog.AutoScaleMode=AutoScaleMode.Dpi;
+        Action sizeContent=()=>{
+            float scale=dialog.DeviceDpi/96f;
+            content.Size=new Size(Math.Max(viewport.ClientSize.Width,(int)Math.Ceiling(minWidth*scale)),
+                                  Math.Max(viewport.ClientSize.Height,(int)Math.Ceiling(minHeight*scale)));
+        };
+        viewport.SizeChanged+=(s,e)=>sizeContent();
+        dialog.Load+=(s,e)=>{
+            var area=Screen.FromControl(dialog).WorkingArea;
+            dialog.MinimumSize=new Size(Math.Min(520,area.Width),Math.Min(350,area.Height));
+            dialog.Size=new Size(Math.Min(dialog.Width,area.Width),Math.Min(dialog.Height,area.Height));
+            dialog.Location=new Point(Math.Max(area.Left,Math.Min(area.Right-dialog.Width,dialog.Left)),
+                                      Math.Max(area.Top,Math.Min(area.Bottom-dialog.Height,dialog.Top)));
+            sizeContent();
+        };
+    }
+}
 static class Preview {
     public static string Word(byte[] data){
         using(var z=new ZipArchive(new MemoryStream(data),ZipArchiveMode.Read)){
@@ -100,11 +126,15 @@ partial class MainWindow:Form {
     }
     void AddRow(TableLayoutPanel layout,int row,Control c){layout.Controls.Add(c,0,row);}
     public MainWindow(){
-        Text="DiskRescue   •   Data Recovery   |   1.3.16-beta   ·   zy051106";Font=normal;BackColor=light;ForeColor=navy;
-        StartPosition=FormStartPosition.CenterScreen;MinimumSize=new Size(1060,650);Size=new Size(1270,815);
+        Text="DiskRescue   •   Data Recovery   |   1.3.17-beta   ·   zy051106";Font=normal;BackColor=light;ForeColor=navy;
+        StartPosition=FormStartPosition.CenterScreen;MinimumSize=new Size(700,510);Size=new Size(1270,815);
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
-        var layout=Grid(63,45,45,0,34,44,12,37,47);Controls.Add(layout);
+        var viewport=new Panel{Dock=DockStyle.Fill,AutoScroll=true};
+        Controls.Add(viewport);
+        var layout=Grid(63,45,45,0,34,44,12,37,47);
+        layout.Dock=DockStyle.None;layout.Size=new Size(1240,760);
+        viewport.Controls.Add(layout);
         SmartBar(layout);
         var banner=new Panel{Dock=DockStyle.Fill,BackColor=navy,Margin=Padding.Empty,Padding=new Padding(16,0,15,0)};
         var brand=new Label{Dock=DockStyle.Left,Text="DiskRescue",Width=150,Font=head,ForeColor=Color.White,TextAlign=ContentAlignment.MiddleLeft};
@@ -174,21 +204,57 @@ partial class MainWindow:Form {
         status.AutoEllipsis=true;status.TextAlign=ContentAlignment.MiddleLeft;bar.Controls.AddRange(new Control[]{status,summary});AddRow(layout,7,bar);
         lockable.AddRange(new Control[]{devices,parts,tree,files,search,deleted,dest});
         timer.Tick+=(o,e)=>TickProgress();
+        var bars=new[]{row,tools,(FlowLayoutPanel)layout.GetControlFromPosition(0,8)};
+        foreach(var strip in bars)strip.WrapContents=true;
+        bool arranging=false;
+        Action fitWorkspace=()=>{
+            if(arranging||viewport.ClientSize.Width<=0||WindowState==FormWindowState.Minimized)return;
+            arranging=true;
+            try{
+                float ratio=DeviceDpi/96f;
+                for(int pass=0;pass<3;pass++){
+                    var size=viewport.ClientSize;
+                    int width=Math.Max((int)Math.Ceiling(660*ratio),size.Width);
+                    layout.SuspendLayout();
+                    try{
+                        foreach(var strip in bars){
+                            int index=layout.GetRow(strip);
+                            int height=strip.GetPreferredSize(new Size(width,0)).Height;
+                            layout.RowStyles[index].Height=Math.Max((int)Math.Ceiling(45*ratio),height+2);
+                        }
+                        int fixedRows=layout.RowStyles.Cast<RowStyle>().Where(r=>r.SizeType==SizeType.Absolute).Sum(r=>(int)Math.Ceiling(r.Height));
+                        layout.Size=new Size(width,Math.Max(size.Height,fixedRows+(int)Math.Ceiling(240*ratio)));
+                        summary.Width=Math.Min(width/2,(int)(465*ratio));
+                    }finally{layout.ResumeLayout(true);}
+                    if(viewport.ClientSize==size)break;
+                }
+            }finally{arranging=false;}
+        };
+        viewport.SizeChanged+=(o,e)=>fitWorkspace();
+        files.SizeChanged+=(o,e)=>SizeColumns();
         Shown+=(o,e)=>{
             var area=Screen.FromControl(this).WorkingArea;
             if(Width>area.Width||Height>area.Height){
-                MinimumSize=Size.Empty;WindowState=FormWindowState.Maximized;
-                AutoScroll=true;AutoScrollMinSize=new Size(layout.GetColumnWidths().Sum(),620);
+                MinimumSize=new Size(Math.Min(area.Width,700),Math.Min(area.Height,510));
+                WindowState=FormWindowState.Maximized;
             }
-            Translate();RefreshDisks();
+            Translate();fitWorkspace();RefreshDisks();
         };
         FormClosing+=(o,e)=>{if(busy){token.Cancel();e.Cancel=true;status.Text=T("任务暂停后请再关闭","Close again after pause");}else source?.Dispose();};
+    }
+    void SizeColumns(){
+        if(files.Columns.Count!=6)return;
+        int spare=files.ClientSize.Width-SystemInformation.VerticalScrollBarWidth-
+            Enumerable.Range(1,4).Sum(i=>files.Columns[i].Width);
+        files.Columns[0].Width=Math.Max(188*DeviceDpi/96,spare/2);
+        files.Columns[5].Width=Math.Max(180*DeviceDpi/96,spare-files.Columns[0].Width);
     }
     void Translate(){
         foreach(var t in terms)t.Item1.Text=T(t.Item2,t.Item3);
         files.Columns.Clear();
         string[] names=en?new[]{"File name","Size","Modified","Status","Cluster","Source folder"}:new[]{"文件名","大小","修改时间","状态","起始簇","所在目录"};
-        int[] width={252,100,139,145,85,320};for(int i=0;i<6;i++)files.Columns.Add(names[i],width[i]);
+        int[] width={252,100,139,145,85,320};for(int i=0;i<6;i++)files.Columns.Add(names[i],width[i]*DeviceDpi/96);
+        SizeColumns();
         DisplayFiles();Totals();
         if(source==null){
             diagnosis.Text=T(

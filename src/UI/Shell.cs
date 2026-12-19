@@ -42,10 +42,14 @@ sealed class Shell:Form {
     TransferRequest request;
     readonly List<Control> controls=new List<Control>();
     public Shell(){
-        Text="DiskRescue    /    1.3.16-beta";Font=small;ForeColor=navy;BackColor=light;
+        Text="DiskRescue    /    1.3.17-beta";Font=small;ForeColor=navy;BackColor=light;
         StartPosition=FormStartPosition.CenterScreen;
         AutoScaleMode=AutoScaleMode.None;
-        ClientSize=new Size(1040,732);MinimumSize=new Size(800,560);
+        using(var g=CreateGraphics())scale=g.DpiX/96f;
+        var area=Screen.FromControl(this).WorkingArea;
+        MinimumSize=new Size(Math.Min(area.Width,Px(620)),Math.Min(area.Height,Px(440)));
+        ClientSize=new Size(Math.Min(Px(1040),area.Width-32),Math.Min(Px(732),area.Height-64));
+        body.SizeChanged+=(s,e)=>Reflow();
         Controls.Add(body);timer.Tick+=(s,e)=>Tick();
         FormClosing+=(s,e)=>{if(active){e.Cancel=true;pauseOnStart=true;Send("pause");}};
         Build(false);
@@ -68,37 +72,84 @@ sealed class Shell:Form {
     public void Build(bool page){
         if(active)return;
         version++;transfer=page;
+        arrange=null;
         body.SuspendLayout();
         while(body.Controls.Count>0)body.Controls[0].Dispose();
         controls.Clear();body.AutoScrollPosition=Point.Empty;
         var content=PanelAt(body,0,0,1020,694,light);
-        body.Resize-=Center;body.Resize+=Center;Center(null,null);
+
         var banner=PanelAt(content,0,0,1020,68,navy);
-        L(banner,"DiskRescue",28,0,200,65,big,Color.White);
-        L(banner,page?T("FILE TRANSFER","文件传输"):T("WORKSPACE","工作台"),241,2,270,65,small,Color.FromArgb(121,228,203));
+        var brand=L(banner,"DiskRescue",28,0,200,65,big,Color.White);
+        var section=L(banner,page?T("FILE TRANSFER","文件传输"):T("WORKSPACE","工作台"),241,2,270,65,small,Color.FromArgb(121,228,203));
         if(page)home=B(banner,T("← Home","← 首页"),716,16,120,()=>Build(false));
         language=B(banner,T("简体中文","English"),856,16,135,()=>{Preferences.Set(!Preferences.English);Build(page);});
+        arrange=(w,h)=>{
+            Place(banner,0,0,w,68);
+            Place(brand,24,0,205,66);
+            section.Visible=w>=760;
+            if(section.Visible)Place(section,234,0,w-550,66);
+            if(page)Place(home,w-288,15,120,38);
+            Place(language,w-154,15,130,38);
+        };
         if(page)Transfer(content);else Dashboard(content);
         body.ResumeLayout(true);
+        Reflow();
     }
-    void Center(object s,EventArgs e){if(body.Controls.Count>0)body.Controls[0].Left=Math.Max(0,(body.ClientSize.Width-1020)/2);}
+    // All geometry is in 96-DPI units. Always start from logical bounds,
+    // never from the previous frame (prevents rounding drift).
+    readonly float scale;
+    Action<int,int> arrange;
+    bool layingOut;
+    int Px(int value)=>(int)Math.Round(value*scale);
+    void Place(Control c,int x,int y,int width,int height){
+        c.SetBounds(Px(x),Px(y),Px(x+width)-Px(x),Px(y+height)-Px(y));
+    }
+    void Reflow(){
+        if(layingOut||arrange==null||body.ClientSize.Width<=0||WindowState==FormWindowState.Minimized)return;
+        layingOut=true;
+        try{
+            // A vertical scrollbar may change the width and the layout breakpoint.
+            for(int pass=0;pass<3;pass++){
+                var size=body.ClientSize;
+                int w=Math.Max(580,(int)(size.Width/scale));
+                int min=transfer?(w<740?765:w<970?682:636):(w<800?780:635);
+                int h=Math.Max(min,(int)(size.Height/scale));
+                var canvas=body.Controls[0];
+                canvas.SuspendLayout();
+                try{
+                    canvas.Size=new Size(Px(w),Px(h));
+                    arrange(w,h);
+                }finally{canvas.ResumeLayout(true);}
+                if(body.ClientSize==size)break;
+            }
+        }finally{layingOut=false;}
+    }
     void Dashboard(Panel p){
-        L(p,T("What would you like to do?","你想做什么？"),28,86,940,53,big);
-        L(p,T("Work locally. Keep your originals.","本地处理，保留原件。"),30,138,940,28,small,gray);
+        var title=L(p,T("What would you like to do?","你想做什么？"),28,86,940,53,big);
+        var subtitle=L(p,T("Work locally. Keep your originals.","本地处理，保留原件。"),30,138,940,28,small,gray);
         for(int i=0;i<2;i++){
             bool copy=i==0;
             var card=PanelAt(p,28+492*i,191,470,190,Color.White);
-            PanelAt(card,0,0,470,4,copy?teal:Color.SteelBlue);
-            L(card,copy?T("File Transfer","文件传输"):T("Data Recovery","数据恢复"),22,19,416,36,medium);
-            L(card,copy?T("Copy files between healthy disks and USB drives.\nResume interrupted copies or verify with SHA-256.","在正常磁盘与 U 盘间复制，支持断点续传及 SHA-256 校验。"):
+            var stripe=PanelAt(card,0,0,470,4,copy?teal:Color.SteelBlue);
+            var heading=L(card,copy?T("File Transfer","文件传输"):T("Data Recovery","数据恢复"),22,19,416,36,medium);
+            var description=L(card,copy?T("Copy files between healthy disks and USB drives. Resume interrupted copies or verify with SHA-256.","在正常磁盘与 U 盘间复制，支持断点续传及 SHA-256 校验。"):
                 T("Read exFAT media, create disk images or check local\ncopies. Use this for RAW or damaged USB drives.","提取 exFAT 文件、制作镜像或检查本地副本。RAW 或故障盘请选此项。"),22,56,434,57,small,gray);
-            B(card,copy?T("Start Transfer  →","开始传输  →"):T("Start Recovery  →","开始恢复  →"),22,130,196,()=>{
+            var launch=B(card,copy?T("Start Transfer  →","开始传输  →"):T("Start Recovery  →","开始恢复  →"),22,130,196,()=>{
                 if(copy){Build(true);return;}
                 using(var view=new MainWindow())view.ShowDialog(this);
                 Build(false);
             },copy);
+            arrange+=(w,h)=>{
+                bool stack=w<800;
+                int width=stack?w-56:(w-76)/2;
+                Place(card,28+(copy||stack?0:width+20),176+(stack&&!copy?188:0),width,stack?174:204);
+                stripe.SetBounds(0,0,card.ClientSize.Width,Px(4));
+                Place(heading,20,12,width-40,34);
+                Place(description,20,46,width-40,stack?68:92);
+                Place(launch,20,stack?120:148,210,38);
+            };
         }
-        L(p,T("Recent transfers","最近传输"),28,398,440,45,medium);
+        var recentTitle=L(p,T("Recent transfers","最近传输"),28,398,440,45,medium);
         var recents=new ListBox{Left=28,Top=448,Width=962,Height=135,IntegralHeight=false,BorderStyle=BorderStyle.None,ItemHeight=26,HorizontalScrollbar=true};
         p.Controls.Add(recents);
         var jobs=new List<TransferRequest>();
@@ -113,9 +164,19 @@ sealed class Shell:Form {
             Build(true);
         };
         recents.DoubleClick+=(s,e)=>resume();
-        B(p,T("Resume / retry selected","继续 / 重试所选任务"),28,600,228,resume);
-        B(p,T("Show logs","查看日志"),270,600,140,()=>{if(Directory.Exists(Jobs.Home))Process.Start("explorer.exe","\""+Jobs.Home+"\"");});
-        L(p,"DiskRescue   1.3.16-beta     /     zy051106",29,654,790,31,small,gray);
+        var resumeButton=B(p,T("Resume / retry selected","继续 / 重试所选任务"),28,600,228,resume);
+        var logs=B(p,T("Show logs","查看日志"),270,600,140,()=>{if(Directory.Exists(Jobs.Home))Process.Start("explorer.exe","\""+Jobs.Home+"\"");});
+        var footer=L(p,"DiskRescue   1.3.17-beta     /     zy051106",29,654,790,31,small,gray);
+        arrange+=(w,h)=>{
+            Place(title,28,80,w-56,52);
+            Place(subtitle,30,132,w-60,30);
+            int y=w<800?548:394;
+            Place(recentTitle,28,y,w-56,44);
+            Place(recents,28,y+46,w-56,h-y-158);
+            Place(resumeButton,28,h-96,228,38);
+            Place(logs,270,h-96,140,38);
+            Place(footer,28,h-44,w-56,32);
+        };
     }
     internal static List<Tuple<TransferRequest,DateTime>> ReadRecent(){
         var result=new List<Tuple<TransferRequest,DateTime>>();
@@ -160,17 +221,17 @@ sealed class Shell:Form {
 
     void Transfer(Panel p){
         var card=PanelAt(p,28,85,964,292,Color.White);
-        L(card,T("Source","来源"),20,12,200,37,medium);
-        B(card,T("+ Files","添加文件"),230,12,120,()=>{
+        var sourceTitle=L(card,T("Source","来源"),20,12,200,37,medium);
+        var addFiles=B(card,T("+ Files","添加文件"),230,12,120,()=>{
             using(var d=new OpenFileDialog{Multiselect=true})if(d.ShowDialog()==DialogResult.OK)Add(d.FileNames);
         });
-        B(card,T("+ Folder","添加目录"),360,12,128,()=>Browse(true));
-        B(card,T("Remove","移除"),498,12,120,()=>{
+        var addFolder=B(card,T("+ Folder","添加目录"),360,12,128,()=>Browse(true));
+        var removeButton=B(card,T("Remove","移除"),498,12,120,()=>{
             var remove=new HashSet<string>(list.SelectedItems.Cast<string>(),StringComparer.OrdinalIgnoreCase);
             sources.RemoveAll(remove.Contains);Reset();
         });
-        B(card,T("Clear","清空"),628,12,110,()=>{sources.Clear();Reset();});
-        B(card,T("Swap folders","交换目录"),748,12,194,()=>{
+        var clear=B(card,T("Clear","清空"),628,12,110,()=>{sources.Clear();Reset();});
+        var swap=B(card,T("Swap folders","交换目录"),748,12,194,()=>{
             if(sources.Count!=1||target==""||!Directory.Exists(sources[0]))throw new IOException(T("Select one source folder and a destination.","请选择单个来源文件夹和目标目录。"));
             var a=sources[0];sources[0]=target;target=a;Reset();
         });
@@ -178,16 +239,16 @@ sealed class Shell:Form {
         card.Controls.Add(list);
         list.DragEnter+=(s,e)=>{if(!active&&e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
         list.DragDrop+=(s,e)=>{if(!active)Add((string[])e.Data.GetData(DataFormats.FileDrop));};
-        L(card,T("Destination","目标位置"),20,160,160,44,medium);
+        var destTitle=L(card,T("Destination","目标位置"),20,160,160,44,medium);
         destination=L(card,"",180,160,598,44);
-        B(card,T("Browse…","浏览…"),792,166,150,()=>Browse(false));
+        var browse=B(card,T("Browse…","浏览…"),792,166,150,()=>Browse(false));
         var verify=new CheckBox{Text=T("Verified Copy   ·   SHA-256","完整校验   ·   SHA-256"),Left=22,Top=216,Width=285,Height=28,Checked=verified};
         card.Controls.Add(verify);controls.Add(verify);
         verify.CheckedChanged+=(s,e)=>{verified=verify.Checked;Reset();};
         var robo=new CheckBox{Text=T("Prefer Robocopy /MT:8","优先 Robocopy /MT:8"),Left=312,Top=216,Width=245,Height=28,Checked=preferRobo};
         card.Controls.Add(robo);controls.Add(robo);
         robo.CheckedChanged+=(s,e)=>{preferRobo=robo.Checked;Reset();};
-        L(card,T("Fast Copy: size check · Keep originals & both copies","快速复制核对大小 · 保留原件及重名副本"),560,214,390,32,small,gray);
+        var hint=L(card,T("Fast Copy: size check · Keep originals & both copies","快速复制核对大小 · 保留原件及重名副本"),560,214,390,32,small,gray);
         totals=L(card,"",22,250,917,33,small,teal);
         phase=L(p,"",29,386,950,39,medium);
         progress=new ProgressBar{Left=29,Top=434,Width=962,Height=13,Maximum=1000};p.Controls.Add(progress);
@@ -198,8 +259,42 @@ sealed class Shell:Form {
         pause=B(p,T("Pause","暂停"),260,620,130,()=>Send("pause"));
         skip=B(p,T("Skip current","跳过当前文件"),405,620,163,()=>Send("skip"));
         cancel=B(p,T("Cancel","取消"),585,620,130,()=>Send("cancel"));
-        B(p,T("New task","新建任务"),781,620,209,()=>{sources.Clear();target="";verified=preferRobo=false;selectionId=null;Build(true);});
+        var newTask=B(p,T("New task","新建任务"),781,620,209,()=>{sources.Clear();target="";verified=preferRobo=false;selectionId=null;Build(true);});
         pause.Enabled=skip.Enabled=cancel.Enabled=false;
+        var tools=new[]{addFiles,addFolder,removeButton,clear,swap};
+        var actions=new[]{start,pause,skip,cancel,newTask};
+        arrange+=(w,h)=>{
+            bool narrow=w<740,compact=w<970;
+            int cw=w-48,top=narrow?100:60;
+            int actionsY=h-(narrow?104:60);
+            int bottom=actionsY-218;
+            int ch=bottom-84;
+            Place(card,24,84,cw,ch);
+            Place(sourceTitle,16,10,120,38);
+            int x=narrow?16:136;
+            int toolWidth=(cw-x-16-32)/5;
+            for(int i=0;i<tools.Length;i++)
+                Place(tools[i],x+i*(toolWidth+8),narrow?52:12,toolWidth,38);
+            int destY=ch-(compact?154:122);
+            Place(list,16,top,cw-32,destY-top-4);
+            Place(destTitle,16,destY,136,42);
+            Place(destination,154,destY,cw-298,42);
+            Place(browse,cw-138,destY+3,122,36);
+            Place(verify,16,destY+45,258,30);
+            Place(robo,278,destY+45,235,30);
+            Place(hint,compact?16:519,destY+(compact?76:45),compact?cw-32:cw-532,30);
+            Place(totals,16,ch-42,cw-32,36);
+            Place(phase,26,bottom+2,w-52,36);
+            Place(progress,26,bottom+42,w-52,12);
+            Place(speed,26,bottom+57,w-52,32);
+            Place(chart,26,bottom+94,w-52,62);
+            chart.Invalidate();
+            Place(detail,26,bottom+158,w-52,54);
+            int n=narrow?3:5;
+            int bw=(cw-10*(n-1))/n;
+            for(int i=0;i<actions.Length;i++)
+                Place(actions[i],24+(i%n)*(bw+10),actionsY+i/n*46,bw,38);
+        };
         UpdateList();
     }
     void Reset(){selectionId=null;UpdateList();}
@@ -344,6 +439,12 @@ sealed class Shell:Form {
             var back=new Button{Left=385,Top=373,Height=40,Width=145,Text=T("Cancel","取消"),DialogResult=DialogResult.Cancel};
             var ok=new Button{Left=548,Top=373,Height=40,Width=170,Text=T("Confirm and copy","确认复制"),DialogResult=DialogResult.OK};
             review.Controls.AddRange(new Control[]{back,ok});review.AcceptButton=back;review.CancelButton=back;
+            inputs.IntegralHeight=false;
+            inputs.Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right;
+            foreach(Control c in review.Controls){
+                if(c.Top>=270)c.Anchor=AnchorStyles.Bottom|AnchorStyles.Right|(c is Button?AnchorStyles.None:AnchorStyles.Left);
+            }
+            AdaptiveDialog.Fit(review,740,430);
             review.Shown+=(s,e)=>back.Focus();
 #if TRANSFER_PREVIEW
             if(PrepareOnReview(Environment.GetEnvironmentVariable("DISKRESCUE_PREPARE_WORKER")))

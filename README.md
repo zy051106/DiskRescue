@@ -4,7 +4,7 @@
 
 [![Windows and Rust tests](https://github.com/zy051106/DiskRescue/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/zy051106/DiskRescue/actions/workflows/build.yml)
 
-**Windows x64 · 1.3.16-beta · Apache-2.0 · by zy051106** | [简体中文](README.zh-CN.md)
+**Windows x64 · 1.3.17-beta · Apache-2.0 · by zy051106** | [简体中文](README.zh-CN.md)
 
 DiskRescue is an offline Windows desktop tool for copying files between healthy disks and recovering data from exFAT volumes or images. It does not repair partitions in place.
 
@@ -14,11 +14,11 @@ DiskRescue is an offline Windows desktop tool for copying files between healthy 
 
 ## Run the portable beta
 
-1. Follow the [beta notes](docs/releases/1.3.16-beta.md) to check the Windows x64 ZIP against SHA256SUMS.txt.
+1. Follow the [beta notes](docs/releases/1.3.17-beta.md) to check the Windows x64 ZIP against SHA256SUMS.txt.
 2. Extract the entire folder on a healthy disk. Keep `Tools` beside `DiskRescue.exe`.
 3. Start as a standard user. Choose **Start Transfer** for healthy disks or **Start Recovery** for exFAT recovery and local checks.
 
-![DiskRescue 1.3.16-beta home](docs/home.png)
+![DiskRescue 1.3.17-beta home](docs/home.png)
 
 ### Smart Recovery output
 
@@ -49,7 +49,7 @@ Supports exFAT directory recovery, not NTFS/FAT32 extraction or in-place partiti
 
 ## Build from source
 
-The [Rust experiments](rust-engine/README.md) are separate from the 1.3.16-beta Windows app. The desktop build does not require Rust or ship the experimental workers. See the [source release checklist](docs/source-release.md) before publishing.
+The [Rust experiments](rust-engine/README.md) are separate from the 1.3.17-beta Windows app. The desktop build does not require Rust or ship the experimental workers. See the [source release checklist](docs/source-release.md) before publishing.
 
 Install Visual Studio Build Tools with .NET desktop build tools, PowerShell 7 and Windows tar. From a fresh checkout:
 

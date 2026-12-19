@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.17-beta — Adaptive UI
+
+- Home, File Transfer and recovery controls adapt to available workspace. Narrow windows reflow controls; short windows scroll.
+- System DPI determines the initial scale. Resize does not restart workers or rebuild the file selection.
+- Transfer, verification and recovery algorithms are unchanged.
+
 ## 1.3.16-beta — Simple and Advanced recovery output
 
 - Simple Mode groups recovered files by their original folder structure. Reports and resume data are kept under `_DiskRescue`.
