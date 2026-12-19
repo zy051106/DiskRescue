@@ -255,6 +255,7 @@ sealed partial class TransferEngine {
     string T(string en,string cn)=>job.Chinese?cn:en;
 #if TRANSFER_TESTS
     internal Action BeforeFirstCopy,FirstCopied;
+    internal static string BatchFixtureRoot;
 #endif
     public void Command(string c){
         if(c=="pause"||c=="cancel")stop=c;
@@ -296,6 +297,13 @@ sealed partial class TransferEngine {
         try{
             bool removable=new DriveInfo(a).DriveType==DriveType.Removable||new DriveInfo(b).DriveType==DriveType.Removable;
             if(removable){usb=true;return a==b?1:4;}
+#if TRANSFER_TESTS
+            // Hosted VMs disagree about seek penalty. Exercise the batch contract
+            // only for synthetic, same-volume fixed-disk fixtures.
+            if(BatchFixtureRoot!=null && a==b && new DriveInfo(a).DriveType==DriveType.Fixed &&
+               dest.StartsWith(BatchFixtureRoot,StringComparison.OrdinalIgnoreCase) &&
+               job.Inputs.All(p=>p.StartsWith(BatchFixtureRoot,StringComparison.OrdinalIgnoreCase)))return 8;
+#endif
             if(Native.SeekPenalty(a)!=false||a!=b&&Native.SeekPenalty(b)!=false)return 1;
             return 8;
         }catch{return 1;}

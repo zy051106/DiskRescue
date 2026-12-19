@@ -456,7 +456,8 @@ static class TransferTests {
         var fresh=Directory.CreateDirectory(Path.Combine(dir,"commit-small")).FullName;
         var batch=Run(new TransferRequest{Inputs=new[]{small},Target=fresh});
         Assert(batch.Good==256&&batch.BatchValidated==256&&batch.FolderCommits==1,
-            "flat folder validates all entries before one directory commit");
+            "flat folder validates all entries before one directory commit; good="+batch.Good+
+            " validated="+batch.BatchValidated+" commits="+batch.FolderCommits+" workers="+batch.Workers+" phase="+batch.Phase);
 #if TRANSFER_PREVIEW
         if(Native.SupportsChunk()){
             Assert(batch.ChunkCopies==256&&batch.RelativeOpens==256&&result.ChunkCopies==0&&
@@ -991,7 +992,9 @@ static class TransferTests {
         Assert(TransferEngine.UsbWorkers(1,1,1,.1,5,5)==1&&TransferEngine.UsbWorkers(2,2,1,2,5,5)==2,
             "USB respects manual and medium-file limits");
         RoboTests(dir);
-        FlatBatch(dir);
+        TransferEngine.BatchFixtureRoot=Path.GetFullPath(dir).TrimEnd('\\')+"\\";
+        try{FlatBatch(dir);}
+        finally{TransferEngine.BatchFixtureRoot=null;}
 #if TRANSFER_PREVIEW
         var treeSetting=Environment.GetEnvironmentVariable("DISKRESCUE_TREE");
         try{Environment.SetEnvironmentVariable("DISKRESCUE_TREE",null);TreeBatch(dir);}
