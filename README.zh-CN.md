@@ -1,5 +1,7 @@
 # DiskRescue · 文件传输与只读数据恢复
 
+[![Windows 与 Rust 测试](https://github.com/zy051106/DiskRescue/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/zy051106/DiskRescue/actions/workflows/build.yml)
+
 Windows x64 · 1.3.16-beta · 作者 zy051106 · Apache-2.0 · [English](README.md)
 
 DiskRescue 是离线 Windows 桌面工具，可在健康磁盘间复制文件，也能从 exFAT 分区或镜像恢复数据，不会在原盘上修复分区。
@@ -7,6 +9,14 @@ DiskRescue 是离线 Windows 桌面工具，可在健康磁盘间复制文件，
 - **健康磁盘**：使用[文件传输](docs/transfer.md)，保留原件，可选 SHA-256 复检。
 - **受损分区**：先看[恢复指南](docs/recovery-guide.md)，将文件保存到另一块物理磁盘。如果设备反复断连，请停止使用。
 - **源码压缩包**：不包含可执行程序，构建步骤见本页末尾。
+
+## 使用便携版
+
+1. 按[测试版说明](docs/releases/1.3.16-beta.md)核对 Windows x64 便携包的 SHA-256。
+2. 完整解压到健康磁盘，保留与 `DiskRescue.exe` 同级的 `Tools` 文件夹。
+3. 以普通用户身份启动，右上角可切换简体中文。健康磁盘选 **Start Transfer**，exFAT 恢复或本地文件检测选 **Start Recovery**。
+
+![DiskRescue 1.3.16-beta 首页](docs/home.png)
 
 ### 一键检测与修复的输出方式
 
@@ -16,11 +26,7 @@ DiskRescue 是离线 Windows 桌面工具，可在健康磁盘间复制文件，
 
 请选择源盘以外的短保存目录。路径过长时会自动生成短名称；原路径与实际位置记录在 Recovery.tsv。仅使用自己的可信日志：运行 DiskRescue.exe --retry-journal "C:\backup\Recovery.tsv" "C:\backup" 1（将 1 替换为已核对的 USB 磁盘编号）。授权只读助手后，仅重试同一卷的 ERROR 项。文件 ID 变动时仅匹配路径和大小唯一的活动文件。副本校验不代表源内容无损。如出现重复读取不一致，请停止读盘并考虑专业镜像恢复。
 
-![首页](docs/home.png)
-
-截图展示的是 1.3.0-beta 界面，新版本的控件可能有所不同。
-
-首次默认英文，右上角切换简体中文，自动记住选择。将整个压缩包解压到正常磁盘，保留 Tools 目录。
+首次默认英文，自动记住语言选择。
 
 ## 文件传输（仅限健康的本地磁盘和 U 盘）
 

@@ -1,5 +1,7 @@
 # DiskRescue
 
+[![Windows and Rust tests](https://github.com/zy051106/DiskRescue/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/zy051106/DiskRescue/actions/workflows/build.yml)
+
 **Windows x64 · 1.3.16-beta · Apache-2.0 · by zy051106** | [简体中文](README.zh-CN.md)
 
 DiskRescue is an offline Windows desktop tool for copying files between healthy disks and recovering data from exFAT volumes or images. It does not repair partitions in place.
@@ -8,6 +10,14 @@ DiskRescue is an offline Windows desktop tool for copying files between healthy 
 - **Damaged volume:** read the [recovery guide](docs/recovery-guide.md) first. Save recovered files to a different physical disk. If a device repeatedly disconnects, stop using it.
 - **Source ZIP:** [build from source](#build-from-source). The source archive does not contain a ready-to-run executable.
 
+## Run the portable beta
+
+1. Follow the [beta notes](docs/releases/1.3.16-beta.md) to check the Windows x64 ZIP against SHA256SUMS.txt.
+2. Extract the entire folder on a healthy disk. Keep `Tools` beside `DiskRescue.exe`.
+3. Start as a standard user. Choose **Start Transfer** for healthy disks or **Start Recovery** for exFAT recovery and local checks.
+
+![DiskRescue 1.3.16-beta home](docs/home.png)
+
 ### Smart Recovery output
 
 Choose a mode before confirming. **Simple Mode** (default) opens one new folder with the selected tree, including verified copies of local inputs. Repaired files take the intended name; replaced or damaged originals use .bak, Office locks .tmp, and partial content .salvaged or .partial.*. Reports and resume logs live in _DiskRescue. Results remains available. **Advanced Mode** retains the five categories and checks local originals in place. Both modes keep sources unchanged. Names may be shortened, disabled or numbered for safety. A new simple run, including resume, needs space for the selected data plus repairs and the 10 GiB reserve.
@@ -15,12 +25,6 @@ Choose a mode before confirming. **Simple Mode** (default) opens one new folder 
 ### Retrying long paths (1.3.15 beta)
 
 Use a short, existing destination outside the source disk. Recovery may relocate long paths to compact hashed names. Refer to Recovery.tsv for original names. To retry ERROR records from your own trusted journal, run DiskRescue.exe --retry-journal "C:\backup\Recovery.tsv" "C:\backup" 1 (replace 1 with the verified USB disk number). The USB reader requests elevation. The command checks volume identity and matches entry IDs, falling back to unique active paths of the same size. It does not verify that the source data is intact. A changed index or inconsistent reads are reasons to stop, preserve the source and consider professional imaging.
-
-Copy files between healthy local disks, recover exFAT media read-only, or inspect existing copies offline. No sign-in or cloud upload.
-
-![Home](docs/home.png)
-
-Screenshots show the 1.3.0-beta interface; controls may differ in newer builds.
 
 ## File Transfer — healthy disks only
 
