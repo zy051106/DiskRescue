@@ -1,5 +1,7 @@
 # DiskRescue
 
+[Official website](https://zy051106.github.io/DiskRescue/) · [中文官网](https://zy051106.github.io/DiskRescue/zh.html)
+
 [Download v1.4.0-beta for Windows x64](https://github.com/zy051106/DiskRescue/releases/tag/v1.4.0-beta) · Unsigned beta. Try disposable data first. Do not use on your only copy.
 
 **First time?** Extract the entire verified ZIP to a healthy Windows x64 computer. Run DiskRescue.exe there. Keep Tools beside it. The app uses .NET Framework; PDF tools may need the Microsoft Visual C++ v14 x64 runtime. Never disable Windows safeguards.

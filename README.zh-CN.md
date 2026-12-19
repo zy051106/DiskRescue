@@ -1,5 +1,7 @@
 # DiskRescue · 文件传输与只读数据恢复
 
+[中文官网](https://zy051106.github.io/DiskRescue/zh.html) · [English website](https://zy051106.github.io/DiskRescue/)
+
 [下载 Windows x64 便携版 v1.4.0-beta](https://github.com/zy051106/DiskRescue/releases/tag/v1.4.0-beta) · 未签名测试版，请先用可丢弃的数据试用，不要拿唯一副本测试。
 
 **第一次使用？** 核对校验值后，把整个压缩包解压到正常的 Windows x64 电脑。打开 DiskRescue.exe，保留旁边的 Tools 文件夹。程序使用 .NET Framework，PDF 工具可能需要 Microsoft Visual C++ v14 x64 运行库。不要关闭系统安全保护。
