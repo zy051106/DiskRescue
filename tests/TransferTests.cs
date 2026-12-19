@@ -408,9 +408,9 @@ static class TransferTests {
         req=new TransferRequest{Inputs=new[]{src},Target=second};
         var engine=new TransferEngine(req);
         using(var locked=File.Open(files[2],FileMode.Open,FileAccess.Read,FileShare.None)){
-            engine.FirstStaged=()=>engine.Command("pause");
+            engine.FirstCopied=()=>engine.Command("pause");
             engine.Run();
-            Assert(engine.FirstStaged==null,"batch pause was triggered during staging");
+            Assert(engine.FirstCopied==null,"pause triggered after first copy");
         }
         Assert(engine.Status.Phase=="Paused"&&engine.Status.InFlight==0&&
             Directory.GetFiles(Path.Combine(second,"flat")).Length==engine.Status.Good,
@@ -424,7 +424,7 @@ static class TransferTests {
         var raceEngine=new TransferEngine(raceJob);
         var racePath=Path.Combine(race,"flat",Path.GetFileName(files[3]));
         using(var locked=File.Open(files[1],FileMode.Open,FileAccess.Read,FileShare.None)){
-            raceEngine.FirstStaged=()=>{
+            raceEngine.BeforeFirstCopy=()=>{
                 Directory.CreateDirectory(Path.GetDirectoryName(racePath));
                 using(var f=new StreamWriter(new FileStream(racePath,FileMode.CreateNew,FileAccess.Write)))f.Write("other application");
             };

@@ -28,4 +28,8 @@ jobs:
         with:
           persist-credentials: false
       - shell: pwsh
-        run: ./scripts/build.ps1 -Test
+        run: |
+          $scratch = Join-Path $env:LOCALAPPDATA ("DesktopCI-" + [guid]::NewGuid().ToString('N'))
+          if ([IO.Path]::GetPathRoot($scratch) -ne 'C:\') { throw 'Expected local C: scratch' }
+          $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Path $scratch).FullName
+          ./scripts/build.ps1 -Test

@@ -254,7 +254,7 @@ sealed partial class TransferEngine {
     public TransferEngine(TransferRequest request){job=request;}
     string T(string en,string cn)=>job.Chinese?cn:en;
 #if TRANSFER_TESTS
-    internal Action FirstStaged;
+    internal Action BeforeFirstCopy,FirstCopied;
 #endif
     public void Command(string c){
         if(c=="pause"||c=="cancel")stop=c;
@@ -594,6 +594,10 @@ sealed partial class TransferEngine {
                 // Never pin the final directory: Windows must open it for
                 // write access to publish each completed partial.
                 // Hold ancestors, not the destination (which must allow renames).
+#if TRANSFER_TESTS
+                // After planning, before any lane can publish a conflicting name.
+                Interlocked.Exchange(ref BeforeFirstCopy,null)?.Invoke();
+#endif
                 string leaf=flatMerge?mergeFolder:flatSelection&&Root(dest)==system?dest:null;
                 string parent=branchMerge?mergeFolder:leaf==null?null:Path.GetDirectoryName(leaf);
                 using(var ancestors=parent==null?null:Native.PinDirectory(parent)){
@@ -1225,12 +1229,16 @@ sealed partial class TransferEngine {
                         Interlocked.Add(ref Status.InFlight,m.Size);
 #if TRANSFER_TESTS
                         // Trigger test commands before this batch can be published.
-                        Interlocked.Exchange(ref FirstStaged,null)?.Invoke();
+                        Interlocked.Exchange(ref FirstCopied,null)?.Invoke();
 #endif
                         return;
                     }
                     Record(m,"Done");Interlocked.Add(ref Status.Bytes,m.Size);
-                    Interlocked.Increment(ref Status.Good);return;
+                    Interlocked.Increment(ref Status.Good);
+#if TRANSFER_TESTS
+                    Interlocked.Exchange(ref FirstCopied,null)?.Invoke();
+#endif
+                    return;
                 }catch(IOException ex){
                     int code=ex.HResult&65535;
                     if(ex is NoSpace||ex is Gone||code==112||code==21||code==1167||
