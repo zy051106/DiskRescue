@@ -6,6 +6,16 @@ using System.Reflection;
 using System.Windows.Forms;
 
 class PortableForms {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr window,int message,IntPtr kind,IntPtr unused);
+
+    static void CheckIcons(Form f){
+        // WM_GETICON reports the actual window handles, not just managed properties.
+        Check(f.ShowIcon && f.Icon!=null &&
+              SendMessage(f.Handle,0x7f,IntPtr.Zero,IntPtr.Zero)!=IntPtr.Zero &&
+              SendMessage(f.Handle,0x7f,new IntPtr(1),IntPtr.Zero)==f.Icon.Handle,
+              f.GetType().Name+" small and large window icons");
+    }
     static void CheckBounds(Control parent){
         foreach(Control c in parent.Controls){
             if(!c.Visible)continue;
@@ -26,12 +36,17 @@ class PortableForms {
         f.MinimumSize=System.Drawing.Size.Empty;
         foreach(float ratio in new[]{1f,1.25f,1.5f,1.75f,2f}){
             field.SetValue(f,ratio);
+            // A repeated 620px width does not raise Resize when only the simulated DPI changes.
+            f.GetType().GetMethod("Reflow",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(f,null);
             int small=0;
             foreach(int width in new[]{620,739,740,799,800,969,970,1040,1370,810,620}){
                 f.ClientSize=new System.Drawing.Size(width,width==1370?920:560);
                 f.PerformLayout();
                 var canvas=f.Controls[0].Controls[0];
                 CheckBounds(canvas);
+                var mark=All(f).Single(c=>c.GetType().Name=="Wordmark");
+                if(mark.TabStop||mark.AccessibleName!="DiskRescue"||mark.Width<145*ratio)
+                    throw new Exception("Brand not accessible at "+width+" scale "+ratio+" width "+mark.Width);
                 var list=All(f).OfType<ListBox>().Single();
                 if(list.Height<30||list.Width<200)throw new Exception("List unusable");
                 if(width==620)small=list.Height;
@@ -59,6 +74,7 @@ class PortableForms {
         using(var f=(Form)Activator.CreateInstance(type,flags,null,new object[]{false},null)){
             type.GetMethod("Render",flags).Invoke(f,null);
             f.ShowInTaskbar=false;f.Opacity=0;f.Show();
+            CheckIcons(f);
             Action<string> click=text=>{
                 type.GetField("last",flags).SetValue(f,0L);
                 All(f).OfType<Button>().Single(x=>x.Text.StartsWith(text,StringComparison.Ordinal)).PerformClick();
@@ -82,11 +98,20 @@ class PortableForms {
     }
     [STAThread] static void Main(string[] args){
         var assembly=Assembly.LoadFrom(Path.GetFullPath(args[0]));
+        using(var resource=assembly.GetManifestResourceStream("DiskRescue.ico"))
+        using(var embedded=new System.Drawing.Icon(resource,32,32))
+        using(var shellIcon=System.Drawing.Icon.ExtractAssociatedIcon(Path.GetFullPath(args[0])))
+        using(var bitmap=shellIcon.ToBitmap())
+        using(var expected=embedded.ToBitmap()){
+            var pixel=bitmap.GetPixel(bitmap.Width/2,bitmap.Height/2);
+            Check(pixel.ToArgb()==expected.GetPixel(16,16).ToArgb()&&pixel.A==255,"EXE spindle matches embedded mark");
+        }
         var temp=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"RescueTest-"+Guid.NewGuid().ToString("N"))).FullName;
         var pref=assembly.GetType("Preferences",true);
         assembly.GetType("Jobs",true).GetField("Home").SetValue(null,Path.Combine(temp,"jobs"));
         using(var f=(Form)Activator.CreateInstance(assembly.GetType("Shell",true))){
             f.ShowInTaskbar=false; f.Opacity=0; f.Show();
+            CheckIcons(f);
             Func<string,Button> button=s=>All(f).OfType<Button>().Single(b=>b.Text.Trim().StartsWith(s,StringComparison.Ordinal));
             Func<string,CheckBox> box=s=>All(f).OfType<CheckBox>().Single(b=>b.Text.Contains(s));
             Check(button("Start Recovery").Enabled,"home recovery entry");
@@ -143,6 +168,7 @@ class PortableForms {
                 Check(dialog.AcceptButton==dialog.CancelButton&&dialog.AcceptButton.DialogResult==DialogResult.Cancel,"Enter defaults to cancel");
                 Check(dialog.Tag.ToString()=="Simple","default simple mode");
                 dialog.ShowInTaskbar=false;dialog.Opacity=0;dialog.Show();
+                CheckIcons(dialog);
                 dialog.ClientSize=new System.Drawing.Size(550,365);
                 var viewport=(Panel)dialog.Controls[0];
                 var back=(Button)dialog.CancelButton;

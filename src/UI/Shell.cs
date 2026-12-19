@@ -19,8 +19,8 @@ static class Preferences {
     }
     public static string T(string en,string cn)=>English?en:cn;
 }
-sealed class Shell:Form {
-    static readonly Color navy=Color.FromArgb(19,37,58),teal=Color.FromArgb(0,112,101),gray=Color.FromArgb(91,108,128),light=Color.FromArgb(241,245,249);
+sealed class Shell:BrandedForm {
+    static readonly Color navy=Wordmark.Ink,teal=Wordmark.Action,gray=Color.FromArgb(91,108,128),light=Wordmark.Paper;
     static string T(string en,string cn)=>Preferences.T(en,cn);
     readonly Font small=new Font("Microsoft YaHei UI",9),big=new Font("Segoe UI",21,FontStyle.Bold),medium=new Font("Microsoft YaHei UI",12,FontStyle.Bold);
     readonly Panel body=new Panel{Dock=DockStyle.Fill,AutoScroll=true};
@@ -79,14 +79,14 @@ sealed class Shell:Form {
         var content=PanelAt(body,0,0,1020,694,light);
 
         var banner=PanelAt(content,0,0,1020,68,navy);
-        var brand=L(banner,"DiskRescue",28,0,200,65,big,Color.White);
-        var section=L(banner,page?T("FILE TRANSFER","文件传输"):T("WORKSPACE","工作台"),241,2,270,65,small,Color.FromArgb(121,228,203));
+        var brand=new Wordmark();banner.Controls.Add(brand);
+        var section=L(banner,page?T("FILE TRANSFER","文件传输"):T("WORKSPACE","工作台"),241,2,270,65,small,Wordmark.Mint);
         var lesson=page?B(banner,T("Tutorial","新手教程"),0,16,115,()=>Lesson.Open(this,true,true)):null;
         if(page)home=B(banner,T("← Home","← 首页"),716,16,120,()=>Build(false));
         language=B(banner,T("简体中文","English"),856,16,135,()=>{Preferences.Set(!Preferences.English);Build(page);});
         arrange=(w,h)=>{
             Place(banner,0,0,w,68);
-            Place(brand,16,0,Math.Min(205,w-430),66);
+            Place(brand,16,0,page?Math.Min(215,w-430):215,66);
             section.Visible=w>=930;
             if(section.Visible)Place(section,234,0,w-660,66);
             if(page)Place(lesson,w-412,15,116,38);
@@ -434,7 +434,7 @@ sealed class Shell:Form {
         }
         string exe=Application.ExecutablePath;
         Task<Process> pending=null;
-        using(var review=new Form{Text=T("Confirm copy","确认复制"),Width=760,Height=480,StartPosition=FormStartPosition.CenterParent,Font=small,BackColor=light}){
+        using(var review=new BrandedForm{Text=T("Confirm copy","确认复制"),Width=760,Height=480,StartPosition=FormStartPosition.CenterParent,Font=small,BackColor=light}){
             var inputs=new ListBox{Left=20,Top=55,Width=700,Height=195,HorizontalScrollbar=true};
             inputs.Items.AddRange(sources.ToArray());review.Controls.Add(inputs);
             L(review,T("Sources","来源")+"   ·   "+sources.Count,20,8,700,40,medium);

@@ -5,7 +5,7 @@ using System.Windows.Forms;
 using System.Collections.Generic;
 
 // No device, file-picker, worker or recovery callbacks belong in the simulator.
-sealed class Lesson:Form {
+sealed class Lesson:BrandedForm {
     internal static bool AutoStart;
     internal static readonly Dictionary<string,string[]> Courses=new Dictionary<string,string[]>{
         {"copy",new[]{
@@ -66,7 +66,7 @@ sealed class Lesson:Form {
     string FileName=>Path.Combine(Path.GetDirectoryName(Preferences.Setting),copy?"learn-copy":"learn-recovery");
     string T(string a,string b)=>english?a:b;
     readonly FlowLayoutPanel surface=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoScroll=true,WrapContents=false,FlowDirection=FlowDirection.TopDown};
-    readonly Color dim=Color.FromArgb(42,61,81),light=Color.FromArgb(120,236,207);
+    readonly Color dim=Color.FromArgb(42,61,81),light=Wordmark.Mint;
     internal void Save(string value){
         try{
             Guard.CheckLinks(FileName);
@@ -97,7 +97,7 @@ sealed class Lesson:Form {
     }
     internal Lesson(bool transfer){
         copy=transfer;english=Preferences.English;branch=copy?"copy":null;
-        BackColor=Color.FromArgb(14,29,46);ForeColor=Color.White;
+        BackColor=Wordmark.Ink;ForeColor=Color.White;
         Font=new Font("Segoe UI",11);StartPosition=FormStartPosition.CenterParent;
         AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
         ClientSize=new Size(660,610);MinimumSize=new Size(350,320);

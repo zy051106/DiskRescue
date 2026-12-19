@@ -83,11 +83,11 @@ static class Preview {
         return t.ToString();
     }
 }
-partial class MainWindow:Form {
+partial class MainWindow:BrandedForm {
     readonly Panel scanStrip=new Panel{Dock=DockStyle.Bottom,Height=20,Visible=false};
     bool en=Preferences.English,busy,sync,showDeleted;
     string T(string zh,string english)=>en?english:zh;
-    readonly Color navy=Color.FromArgb(19,37,58),teal=Color.FromArgb(0,111,105),light=Color.FromArgb(239,244,247);
+    readonly Color navy=Wordmark.Ink,teal=Wordmark.Action,light=Wordmark.Paper;
     readonly ComboBox devices=new ComboBox(),parts=new ComboBox();
     readonly TreeView tree=new TreeView();
     readonly ListView files=new ListView();
@@ -138,8 +138,8 @@ partial class MainWindow:Form {
         viewport.Controls.Add(layout);
         SmartBar(layout);
         var banner=new Panel{Dock=DockStyle.Fill,BackColor=navy,Margin=Padding.Empty,Padding=new Padding(16,0,15,0)};
-        var brand=new Label{Dock=DockStyle.Left,Text="DiskRescue",Width=150,Font=head,ForeColor=Color.White,TextAlign=ContentAlignment.MiddleLeft};
-        caption.Dock=DockStyle.Fill;caption.ForeColor=Color.FromArgb(131,225,207);caption.TextAlign=ContentAlignment.MiddleLeft;
+        var brand=new Wordmark{Dock=DockStyle.Left,Width=150};
+        caption.Dock=DockStyle.Fill;caption.ForeColor=Wordmark.Mint;caption.TextAlign=ContentAlignment.MiddleLeft;
         Term(caption,"保存到另一块磁盘，避免覆盖原件","Save to another disk to protect originals.");
         var lang=B("English","简体中文",100,()=>{en=!en;Preferences.Set(en);Translate();});lang.Dock=DockStyle.Right;
         var tutorial=B("新手教程","Tutorial",110,()=>Lesson.Open(this,false,true));
@@ -465,7 +465,7 @@ partial class MainWindow:Form {
                 return m.ToArray();
             }
         },data=>{
-            using(var box=new Form{Text=e.Name+"   •   "+e.Size.ToString("N0")+" B",Size=new Size(860,650),StartPosition=FormStartPosition.CenterParent}){
+            using(var box=new BrandedForm{Text=e.Name+"   •   "+e.Size.ToString("N0")+" B",Size=new Size(860,650),StartPosition=FormStartPosition.CenterParent}){
                 var tabs=new TabControl{Dock=DockStyle.Fill};box.Controls.Add(tabs);
                 Action<string,string> add=(label,text)=>{
                     var page=new TabPage(label);tabs.TabPages.Add(page);
@@ -545,7 +545,7 @@ partial class MainWindow:Form {
     }
     void Scan(){
         if(source==null){status.Text=T("请先打开来源","Open a source first");return;}
-        using(var form=new Form{Size=new Size(465,240),Text=T("扇区检测 · 只读","Sector read test"),StartPosition=FormStartPosition.CenterParent,Font=normal}){
+        using(var form=new BrandedForm{Size=new Size(465,240),Text=T("扇区检测 · 只读","Sector read test"),StartPosition=FormStartPosition.CenterParent,Font=normal}){
             long sectors=source.Length/source.Sector;
             var first=new NumericUpDown{Minimum=0,Maximum=sectors-1,Width=180,Left=22,Top=61};
             var last=new NumericUpDown{Minimum=0,Maximum=sectors-1,Value=sectors-1,Width=180,Left=229,Top=61};

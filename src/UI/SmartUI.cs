@@ -102,7 +102,7 @@ partial class MainWindow {
     }
 
     Form Checklist(List<Entry> list,string target){
-        var box=new Form{Text=T("确认智能任务","Review Smart Recovery"),Size=new Size(800,575),MinimumSize=new Size(640,475),StartPosition=FormStartPosition.CenterParent,Font=normal,BackColor=light,ForeColor=navy};
+        var box=new BrandedForm{Text=T("确认智能任务","Review Smart Recovery"),Size=new Size(800,575),MinimumSize=new Size(640,475),StartPosition=FormStartPosition.CenterParent,Font=normal,BackColor=light,ForeColor=navy};
         var grid=Grid(125,74,0,88,52);box.Controls.Add(grid);
         var modes=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(14,0,0,0)};
         var simple=new RadioButton{AutoSize=true,Checked=true,Name="SimpleMode",
@@ -199,7 +199,7 @@ partial class MainWindow {
 
     void Dashboard(SmartJob job){
         if(job==null||job.Rows.Count==0){status.Text=T("尚无结果","No results yet");return;}
-        using(var view=new Form{Text="DiskRescue · "+T("健康报告","Health report"),Font=normal,BackColor=light,ForeColor=navy,Size=new Size(1060,660),StartPosition=FormStartPosition.CenterParent}){
+        using(var view=new BrandedForm{Text="DiskRescue · "+T("健康报告","Health report"),Font=normal,BackColor=light,ForeColor=navy,Size=new Size(1060,660),StartPosition=FormStartPosition.CenterParent}){
             var grid=Grid(75,0,95,54);view.Controls.Add(grid);
             string[] labels=en?Enum.GetNames(typeof(State)):new[]{"正常","修复成功","部分救回","有警告","损坏","临时文件","未知"};
             var colors=new[]{teal,Color.RoyalBlue,Color.DarkGoldenrod,Color.DarkOrange,Color.Firebrick,Color.SlateGray,navy};

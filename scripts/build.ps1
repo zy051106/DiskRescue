@@ -21,6 +21,8 @@ $flags=@('/noconfig','/nostdlib+','/nologo','/platform:x64','/optimize+','/langv
 $flags+=@('mscorlib','System','System.Core','System.Xml','System.Xml.Linq','System.Management','System.Drawing','System.Windows.Forms','System.IO.Compression','System.IO.Compression.FileSystem','System.Security','Microsoft.CSharp','System.Web.Extensions') | ForEach-Object { "/reference:$fx\$_.dll" }
 if($Preview){$flags+='/define:TRANSFER_PREVIEW'}
 $flags+="/resource:$root\controls.json,controls.json"
+$flags+="/resource:$root\brand\DiskRescue.ico,DiskRescue.ico"
+$flags+="/win32icon:$root\brand\DiskRescue.ico"
 $main=@(Get-ChildItem -LiteralPath "$root\src" -Filter '*.cs' -File -Recurse | Sort-Object FullName | ForEach-Object FullName)
 & $compiler @flags /target:winexe "/out:$dest\DiskRescue.exe" "/win32manifest:$root\src\UI\App.manifest" @main
 if ($LASTEXITCODE) { throw 'Build failed' }

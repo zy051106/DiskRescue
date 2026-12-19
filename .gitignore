@@ -1,4 +1,5 @@
 /.cache/
+/.taste-skill/
 /build/
 /rust-engine/target/
 /dist/
@@ -23,6 +24,8 @@ obj/
 *.tsv
 *.log
 *.html
+!/website/index.html
+!/website/zh.html
 *.docx
 *.pdf
 *.xlsx

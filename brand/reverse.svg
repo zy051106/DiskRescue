@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="#baf4df">
+<title>DiskRescue</title>
+<path d="M4 4h27a28 28 0 1 1 0 56H4V35h11v14h16a17 17 0 1 0 0-34H15v12H4Z"/>
+<path d="M0 23h19L9.5 34Z"/>
+<circle cx="31" cy="32" r="8" fill="#ffffff"/>
+</svg>
