@@ -35,6 +35,9 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: DiskRescue-win-x64
@@ -57,3 +60,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'qpdf failed' }
           $lib = [Runtime.InteropServices.NativeLibrary]::Load($pdfium[0].FullName)
           [Runtime.InteropServices.NativeLibrary]::Free($lib)
+      - name: Test extracted forms and prepare isolated unsigned input (no submission)
+        shell: pwsh
+        run: |
+          ./scripts/test-portable.ps1 ./unpacked/DiskRescue
+          ./scripts/signing-preflight.ps1 ./unpacked/DiskRescue

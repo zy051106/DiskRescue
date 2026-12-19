@@ -33,7 +33,7 @@ try {
     if ($LASTEXITCODE) { throw 'Tests failed' }
     if (!$Package) { return }
     $zip=Join-Path $dest 'DiskRescue-v1.3.16-beta-win-x64.zip'
-    $paths=@("$dest\DiskRescue.exe","$root\LICENSE","$root\NOTICE","$root\THIRD_PARTY_NOTICES.md","$root\README.md","$root\README.zh-CN.md","$root\docs")
+    $paths=@("$dest\DiskRescue.exe","$root\LICENSE","$root\NOTICE","$root\SECURITY.md","$root\THIRD_PARTY_NOTICES.md","$root\README.md","$root\README.zh-CN.md","$root\docs")
     $stage=Join-Path $tempTest 'DiskRescue'
     [void](New-Item -ItemType Directory -Path $stage)
     Copy-Item -LiteralPath $paths -Destination $stage -Recurse

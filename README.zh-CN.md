@@ -1,5 +1,7 @@
 # DiskRescue · 文件传输与只读数据恢复
 
+[Code signing policy（代码签名政策）](docs/code-signing.md) · 当前测试版未签名 · [第三方声明](THIRD_PARTY_NOTICES.md)
+
 [![Windows 与 Rust 测试](https://github.com/zy051106/DiskRescue/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/zy051106/DiskRescue/actions/workflows/build.yml)
 
 Windows x64 · 1.3.16-beta · 作者 zy051106 · Apache-2.0 · [English](README.md)

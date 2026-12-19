@@ -7,3 +7,19 @@ The Git source tree contains no vendor binaries. scripts/download-dependencies.p
 - The .NET Framework and Microsoft Visual C++ v14 x64 runtime are platform prerequisites, not redistributed by this project. Microsoft terms apply.
 
 No commercial data-recovery application, disk image or private recovery sample is included.
+
+## Binary redistribution credits
+
+This software is based in part on the work of the Independent JPEG Group.
+This software is based in part on the work of the [FreeType Team](https://freetype.org/).
+See Tools/licenses/libjpeg_turbo.md, libjpeg_turbo.ijg and freetype.txt for the full terms and disclaimers.
+
+The PDFium packaging files are copyright 2014–2025 Benoit Blanchon (MIT);
+PDFium is copyright 2014 The PDFium Authors (BSD-style terms). Keep the
+entire Tools/licenses directory and Tools/LICENSE, including all disclaimers.
+No endorsement by these authors is implied.
+
+For qpdf, LICENSE.txt contains the full Apache 2.0 text; the upstream
+statement is in share/doc/qpdf/manual-html/_sources/license.rst.txt under
+Tools/qpdf-12.4.3-msvc64. Keep both, the project LICENSE, NOTICE and this file.
+Do not re-sign upstream executables or libraries as DiskRescue.

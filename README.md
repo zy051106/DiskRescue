@@ -1,5 +1,7 @@
 # DiskRescue
 
+[Code signing policy](docs/code-signing.md) · Unsigned beta · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
 [![Windows and Rust tests](https://github.com/zy051106/DiskRescue/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/zy051106/DiskRescue/actions/workflows/build.yml)
 
 **Windows x64 · 1.3.16-beta · Apache-2.0 · by zy051106** | [简体中文](README.zh-CN.md)
