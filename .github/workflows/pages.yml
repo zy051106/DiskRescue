@@ -27,6 +27,7 @@ jobs:
             test -s "$file"
           done
           node --check site.js
+          node ../tests/website.mjs
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: website

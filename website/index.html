@@ -6,7 +6,49 @@
 <meta name="robots" content="index,follow">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>DiskRescue | Offline recovery and file transfer for Windows</title>
+<title>DiskRescue | Free exFAT USB Recovery &amp; File Transfer for Windows</title>
+<meta name="description" content="Recover files from exFAT USB drives or disk images to another disk. DiskRescue is free, open source and works offline on Windows x64. Verify copies with SHA-256.">
+<link rel="canonical" href="https://zy051106.github.io/DiskRescue/">
+<link rel="alternate" hreflang="en" href="https://zy051106.github.io/DiskRescue/">
+<link rel="alternate" hreflang="zh-Hans" href="https://zy051106.github.io/DiskRescue/zh.html">
+<link rel="alternate" hreflang="x-default" href="https://zy051106.github.io/DiskRescue/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zy051106.github.io/DiskRescue/">
+<meta property="og:title" content="DiskRescue | Free exFAT USB Recovery &amp; File Transfer for Windows">
+<meta property="og:description" content="Recover files from exFAT USB drives or disk images to another disk. DiskRescue is free, open source and works offline on Windows x64. Verify copies with SHA-256.">
+<meta property="og:image" content="https://zy051106.github.io/DiskRescue/home.png">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "@id": "https://zy051106.github.io/DiskRescue/#diskrescue",
+  "name": "DiskRescue",
+  "url": "https://zy051106.github.io/DiskRescue/",
+  "description": "Recover files from exFAT USB drives or disk images to another disk. DiskRescue is free, open source and works offline on Windows x64. Verify copies with SHA-256.",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Windows x64",
+  "softwareVersion": "1.4.0-beta",
+  "inLanguage": [
+    "en",
+    "zh-Hans"
+  ],
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "screenshot": "https://zy051106.github.io/DiskRescue/home.png",
+  "author": {
+    "@type": "Person",
+    "name": "zy051106",
+    "url": "https://github.com/zy051106"
+  },
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD",
+    "url": "https://zy051106.github.io/DiskRescue/#download"
+  }
+}
+</script>
 <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="site.css">
 <script defer src="site.js"></script>
@@ -23,7 +65,7 @@
 <section class="hero">
 <div class="intro">
 <h1>Recover files.<br>Keep originals.</h1>
-<p>Copy files between healthy drives or rescue what you can from an unreadable exFAT drive. DiskRescue works offline on Windows.</p>
+<p>DiskRescue is a free, open-source Windows tool. Recover files offline from an exFAT USB drive or disk image, or copy and verify files between healthy drives.</p>
 <a class="button" href="#download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-6-6 6 6 6-6M3 16v5h18v-5"/></svg>Download for Windows</a>
 <small>Free portable ZIP · Windows x64 · Open beta</small>
 </div>
@@ -39,13 +81,13 @@
 </div>
 </div>
 <article id="copy">
-<div><h3>File Transfer</h3>
+<div><h3>How do I copy and verify files?</h3>
 <p>Choose <b>Start Transfer</b>, add your files and browse to a destination folder. If names match, DiskRescue keeps both copies.</p>
 <p>For important files, tick <b>Verified Copy</b> to compare contents using SHA-256. It takes longer than checking size alone.</p></div>
 <a href="transfer.png"><img src="transfer.png" width="1040" height="732" alt="Enlarge the File Transfer screenshot"></a>
 </article>
 <article id="rescue">
-<div><h3>Data Recovery</h3>
+<div><h3>Windows asks to format my USB drive. What now?</h3>
 <p><b>Cancel the format prompt.</b> Choose Start Recovery for an exFAT drive or disk image. Preview files before saving to another physical disk.</p>
 <p>If the drive keeps disconnecting, stop reading it. For irreplaceable data, consider professional recovery.</p></div>
 <a href="home.png"><img src="home.png" width="1040" height="732" alt="Enlarge the home screen showing Start Recovery"></a>
@@ -75,7 +117,8 @@
 <button id="safe">Cancel</button>
 <button id="unsafe">Format disk</button>
 <p role="status"></p></div></details>
-<details><summary>Will it fix a RAW drive?</summary><p>DiskRescue tries to read exFAT data and save copies elsewhere. It does not repair partitions in place. Overwritten data may be lost.</p></details>
+<details><summary>Can I recover files from a USB drive shown as RAW?</summary><p>If the drive previously used exFAT, cancel the format prompt. DiskRescue can try to read files without writing to the source. Save copies to a different disk. It cannot repair the partition in place or undo overwrites.</p></details>
+<details><summary>Do I need to pay or upload my files?</summary><p>No. Download and extract the free Windows app, then run recovery and transfers offline. Your documents and photos stay on your computer.</p></details>
 <details><summary>Where should I save files?</summary><p>Choose a different healthy physical disk. For Smart Recovery, allow space for the copies and repairs plus 10 GiB of free space.</p></details>
 <details><summary>What if Windows warns me?</summary><p>The beta is unsigned. A matching hash checks the file against this build, not the identity of the publisher. Do not disable Windows protections. If unsure, stop.</p></details>
 </div></section>

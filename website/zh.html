@@ -6,7 +6,49 @@
 <meta name="robots" content="index,follow">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>DiskRescue | Windows 离线数据恢复与文件传输</title>
+<title>DiskRescue｜免费的 Windows U 盘数据恢复与文件传输工具</title>
+<meta name="description" content="Windows 提示格式化 U 盘？DiskRescue 是免费开源的 Windows 64 位工具，可离线从 exFAT U 盘或磁盘镜像只读提取文件，另存到其他磁盘，也能在正常磁盘间复制文件并用 SHA-256 校验。">
+<link rel="canonical" href="https://zy051106.github.io/DiskRescue/zh.html">
+<link rel="alternate" hreflang="en" href="https://zy051106.github.io/DiskRescue/">
+<link rel="alternate" hreflang="zh-Hans" href="https://zy051106.github.io/DiskRescue/zh.html">
+<link rel="alternate" hreflang="x-default" href="https://zy051106.github.io/DiskRescue/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zy051106.github.io/DiskRescue/zh.html">
+<meta property="og:title" content="DiskRescue｜免费的 Windows U 盘数据恢复与文件传输工具">
+<meta property="og:description" content="Windows 提示格式化 U 盘？DiskRescue 是免费开源的 Windows 64 位工具，可离线从 exFAT U 盘或磁盘镜像只读提取文件，另存到其他磁盘，也能在正常磁盘间复制文件并用 SHA-256 校验。">
+<meta property="og:image" content="https://zy051106.github.io/DiskRescue/home.png">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "@id": "https://zy051106.github.io/DiskRescue/#diskrescue",
+  "name": "DiskRescue",
+  "url": "https://zy051106.github.io/DiskRescue/zh.html",
+  "description": "Windows 提示格式化 U 盘？DiskRescue 是免费开源的 Windows 64 位工具，可离线从 exFAT U 盘或磁盘镜像只读提取文件，另存到其他磁盘，也能在正常磁盘间复制文件并用 SHA-256 校验。",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Windows x64",
+  "softwareVersion": "1.4.0-beta",
+  "inLanguage": [
+    "en",
+    "zh-Hans"
+  ],
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "screenshot": "https://zy051106.github.io/DiskRescue/home.png",
+  "author": {
+    "@type": "Person",
+    "name": "zy051106",
+    "url": "https://github.com/zy051106"
+  },
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD",
+    "url": "https://zy051106.github.io/DiskRescue/zh.html#download"
+  }
+}
+</script>
 <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="site.css">
 <script defer src="site.js"></script>
@@ -16,14 +58,14 @@
 <nav aria-label="主导航">
 <a class="brand" href="#top"><img src="mark.svg" width="42" height="42" alt="">DiskRescue</a>
 <a href="#guide">功能</a><a href="#download">下载</a><a href="#faq">常见问题</a>
-<a class="language" href="index.html" lang="en"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg>English</a>
+<a class="language" href="./" lang="en"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg>English</a>
 </nav>
 </header>
 <main>
 <section class="hero">
 <div class="intro">
 <h1>找回文件，<br>保留原件。</h1>
-<p>在正常磁盘间复制文件，或尝试从打不开的 exFAT 盘救回数据。DiskRescue 在 Windows 上离线运行。</p>
+<p>DiskRescue 是免费开源的 Windows 工具，可离线尝试从 exFAT U 盘或磁盘镜像找回文件，也能在正常磁盘间复制并校验文件。</p>
 <a class="button" href="#download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-6-6 6 6 6-6M3 16v5h18v-5"/></svg>下载 Windows 版</a>
 <small>免费便携版 · Windows x64 · 公开测试</small>
 </div>
@@ -39,13 +81,13 @@
 </div>
 </div>
 <article id="copy">
-<div><h3>文件传输</h3>
+<div><h3>如何复制文件并核对内容？</h3>
 <p>选择「<b>开始传输</b>」，添加文件并选择目标文件夹。遇到重名文件时，DiskRescue 会保留两份。</p>
 <p>复制重要文件时，勾选「<b>完整校验</b>」，用 SHA-256 核对文件内容。这比只检查大小更耗时。</p></div>
 <a href="transfer.png"><img src="transfer.png" width="1040" height="732" alt="放大文件传输界面"></a>
 </article>
 <article id="rescue">
-<div><h3>数据恢复</h3>
+<div><h3>Windows 提示格式化 U 盘怎么办？</h3>
 <p><b>请取消格式化提示。</b>选择「开始恢复」，打开 exFAT 盘或磁盘镜像。预览文件后，将副本保存到另一块磁盘。</p>
 <p>如果设备反复断开，请停止读取。对于无法替代的资料，建议寻求专业恢复服务。</p></div>
 <a href="home.png"><img src="home.png" width="1040" height="732" alt="放大恢复入口界面"></a>
@@ -75,7 +117,8 @@
 <button id="safe">取消</button>
 <button id="unsafe">格式化磁盘</button>
 <p role="status"></p></div></details>
-<details><summary>能直接修复 RAW 盘吗？</summary><p>DiskRescue 尝试读取 exFAT 数据并将副本另存到其他磁盘，不直接修复原分区。已被覆盖的数据可能无法找回。</p></details>
+<details><summary>U 盘显示 RAW，还能恢复文件吗？</summary><p>如果 U 盘原来使用 exFAT，请先取消格式化提示。DiskRescue 会尝试只读提取文件，另存到其他磁盘，不直接修复原分区。已被覆盖的数据可能无法找回。</p></details>
+<details><summary>恢复文件需要联网或付费吗？</summary><p>不需要。下载并完整解压后，文件恢复和传输都在电脑上运行，不需要上传文档或照片。</p></details>
 <details><summary>恢复的文件放在哪里？</summary><p>请选择另一块正常的物理磁盘。使用一键检测与修复时，除了副本和修复所需空间，请额外预留 10 GiB。</p></details>
 <details><summary>Windows 发出警告怎么办？</summary><p>测试版尚未签名。校验值一致只能证明文件与此版本相符，不能验证发布者身份。请勿关闭 Windows 防护措施。不确定时请停止操作。</p></details>
 </div></section>
