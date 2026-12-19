@@ -89,12 +89,12 @@ sealed class Walkthrough : Form {
             case "recovery":return T("If Windows asks to format a drive, cancel it. Start here to recover exFAT files or check a copy.","如果系统要求格式化，请先取消。从这里找回 exFAT 文件或检查已有副本。");
             case "language":return "Switch between English and Chinese here.\n在这里切换简体中文和英文。";
             case "guide":return T("Replay this tour here. Transfer and Recovery each have their own walkthrough. Nothing has been started.","随时点这里重看。进入传输或恢复页还有单独的引导。现在没有启动任何任务。");
-            case "files":return T("Choose individual files here. For example, select two photos from your computer.","点这里选单个或多个文件，例如电脑上的两张照片。");
+            case "files":return T("The highlight is just a preview. After the tour, use this button to pick files such as two photos.","高亮按钮现在不用点。演示结束后，用它选一个或多个文件，比如两张照片。");
             case "folder":return T("Want the whole album instead? Choose its folder once. Subfolders are included.","想复制整本相册？改用这里选整个文件夹，里面的子文件夹也会一起复制。");
             case "browse":return page=="transfer"?T("Choose where to put the copies, for example a folder on a healthy USB drive.","选择副本要放在哪里，例如正常 U 盘里的一个文件夹。"):T("Save to a different healthy disk. Never save recovered files back onto the damaged one.","选择另一块正常磁盘上的文件夹。不要把救回的文件写回故障盘。");
-            case "verify":return T("For important photos, tick this to compare file contents after copying. It takes longer.","照片很重要？勾选这里，复制后会核对文件内容，需要多一点时间。");
+            case "verify":return T("This option compares the copies with the originals. It takes longer but helps check important photos.","正式复制时可选这项。它会把副本和原件逐一比对，适合重要照片，但会多花一点时间。");
             case "review":return T("This opens a checklist. Check both locations and the file count before confirming the copy yourself.","这里会打开清单。核对来源、保存位置和数量，亲自确认后才会开始复制。");
-            case "pause":return T("Need a break? Pause and wait for writes to finish. Never unplug while copying or verifying.","需要暂停时点这里，等写入结束。复制或校验过程中不要拔盘。");
+            case "pause":return T("Pause is available during a copy. Never unplug while copying or verifying. No copy has started.","复制开始后才能暂停。复制或校验时不要拔盘。本次演示没有复制文件。");
             case "usb":return T("Cancel any format prompt. Check the model and capacity first. If the drive keeps disconnecting, stop.","先取消格式化提示，核对设备型号和容量，再只读连接。反复掉线请停止。");
             case "index":return T("Select the exFAT partition. Review the source before allowing DiskRescue to read its file list.","选择 exFAT 分区。核对来源后再确认读取文件列表。");
             case "preview":return T("Preview a file to check its contents. Tick the files you want to save.","先预览文件内容，再勾选想救回的文件。");
@@ -120,11 +120,14 @@ sealed class Walkthrough : Form {
         var old=shade.Region;
         var region=new Region(shade.ClientRectangle);
         region.Exclude(hole);shade.Region=region;old?.Dispose();
-        count.Text=T("QUICK TOUR","快速引导")+"    "+(index+1)+" / "+ids.Length;
+        bool last=index+1==ids.Length;
+        count.Text=(index+1)+" / "+ids.Length+"    "+(last
+            ?T("Click Done to exit the tour","点「完成」退出演示")
+            :T("Demo only · Click Next","仅演示 · 请点「下一步」"));
         heading.Text=Guide.Name(id,Preferences.English).TrimEnd(' ','→');
         body.Text=Note(id);
         AccessibleName=count.Text+" "+heading.Text+" "+body.Text;
-        next.Text=index+1==ids.Length?T("Done","完成"):T("Next  →","下一步  →");
+        next.Text=last?T("Done","完成"):T("Next  →","下一步  →");
         back.Enabled=index>0;
         int w=Math.Min(px(360),area.Width-px(16)),margin=px(16);
         int lines=Math.Max(px(52),TextRenderer.MeasureText(body.Text,Font,new Size(w-2*margin,0),TextFormatFlags.WordBreak).Height+px(4));

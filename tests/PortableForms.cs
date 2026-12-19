@@ -102,6 +102,10 @@ class PortableForms {
             f.Show(shade);
             var ids=(string[])type.GetField("ids",flags).GetValue(f);
             for(int i=0;i<steps;i++){
+                string action=((Button)f.AcceptButton).Text.TrimEnd(' ','→');
+                var cue=All(f).OfType<Label>().FirstOrDefault(l=>l.Text.Contains(action));
+                if(cue==null||TextRenderer.MeasureText(cue.Text,cue.Font).Width>cue.Width)
+                    throw new Exception("Missing or clipped tour instruction: "+action);
                 var target=owner.Controls.Find("dr_"+ids[i],true).Single();
                 var center=target.PointToScreen(new System.Drawing.Point(target.Width/2,target.Height/2));
                 if(!f.Visible||!shade.Bounds.Contains(center)||shade.Region.IsVisible(shade.PointToClient(center))||
