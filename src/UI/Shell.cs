@@ -53,6 +53,7 @@ sealed class Shell:BrandedForm {
         Controls.Add(body);timer.Tick+=(s,e)=>Tick();
         FormClosing+=(s,e)=>{if(active){e.Cancel=true;pauseOnStart=true;Send("pause");}};
         Build(false);
+        Shown+=(s,e)=>{if(Lesson.AutoStart)Walkthrough.ShowFor(this,"home",false);};
     }
     Label L(Control parent,string text,int x,int y,int w,int h,Font font=null,Color? color=null){
         var l=new Label{Text=text,Left=x,Top=y,Width=w,Height=h,TextAlign=ContentAlignment.MiddleLeft,
@@ -81,7 +82,7 @@ sealed class Shell:BrandedForm {
         var banner=PanelAt(content,0,0,1020,68,navy);
         var brand=new Wordmark();banner.Controls.Add(brand);
         var section=L(banner,page?T("FILE TRANSFER","文件传输"):T("WORKSPACE","工作台"),241,2,270,65,small,Wordmark.Mint);
-        var lesson=page?B(banner,T("Tutorial","新手教程"),0,16,115,()=>Lesson.Open(this,true,true)):null;
+        var lesson=B(banner,T("Tutorial","新手教程"),0,16,115,()=>Walkthrough.ShowFor(this,page?"transfer":"home",true));
         if(page)home=B(banner,T("← Home","← 首页"),716,16,120,()=>Build(false));
         language=B(banner,T("简体中文","English"),856,16,135,()=>{Preferences.Set(!Preferences.English);Build(page);});
         arrange=(w,h)=>{
@@ -89,7 +90,7 @@ sealed class Shell:BrandedForm {
             Place(brand,16,0,page?Math.Min(215,w-430):215,66);
             section.Visible=w>=930;
             if(section.Visible)Place(section,234,0,w-660,66);
-            if(page)Place(lesson,w-412,15,116,38);
+            Place(lesson,page?w-412:w-288,15,116,38);
             if(page)Place(home,w-288,15,120,38);
             Place(language,w-154,15,130,38);
         };
@@ -138,8 +139,7 @@ sealed class Shell:BrandedForm {
             var description=L(card,copy?T("Copy files between healthy disks and USB drives. Resume interrupted copies or verify with SHA-256.","在正常磁盘与 U 盘间复制，支持断点续传及 SHA-256 校验。"):
                 T("Read exFAT media, create disk images or check local\ncopies. Use this for RAW or damaged USB drives.","提取 exFAT 文件、制作镜像或检查本地副本。RAW 或故障盘请选此项。"),22,56,434,57,small,gray);
             var launch=B(card,copy?T("Start Transfer  →","开始传输  →"):T("Start Recovery  →","开始恢复  →"),22,130,196,()=>{
-                if(Lesson.AutoStart&&!Lesson.Open(this,copy,false))return;
-                if(copy){Build(true);return;}
+                if(copy){Build(true);if(Lesson.AutoStart)Walkthrough.ShowFor(this,"transfer",false);return;}
                 using(var view=new MainWindow())view.ShowDialog(this);
                 Build(false);
             },copy);

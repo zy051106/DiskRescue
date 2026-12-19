@@ -1,6 +1,8 @@
 # DiskRescue
 
-**First time?** Start Transfer and Start Recovery offer separate practice sessions. Try the highlighted button or watch Next. Close to resume later, skip to work, or reopen Tutorial. Practice changes no real files. Cancel format prompts and recover to another healthy disk.
+**First time?** Extract the entire verified ZIP to a healthy Windows x64 computer. Run DiskRescue.exe there. Keep Tools beside it. The app uses .NET Framework; PDF tools may need the Microsoft Visual C++ v14 x64 runtime. Never disable Windows safeguards.
+
+Use **Next** on the card, not the highlighted control. Back revisits a step. Skip or Esc ends the tour. Choose Tutorial to replay; Practice inside Transfer or Recovery uses samples. Use Transfer for healthy drives. If Windows asks to format, cancel and use Recovery for exFAT. Save to another healthy disk and verify the copies.
 
 [Assistant handoffs](AGENTS.md) · [Button map](controls.json) · [Package manifest](download.json)
 
@@ -53,7 +55,7 @@ Supports exFAT directory recovery, not NTFS/FAT32 extraction or in-place partiti
 
 ## Build from source
 
-The [Rust experiments](rust-engine/README.md) are separate from the 1.4.0-beta Windows app. The desktop build does not require Rust or ship the experimental workers. See the [source release checklist](docs/source-release.md) before publishing.
+The [Rust experiments](https://github.com/zy051106/DiskRescue/tree/main/rust-engine) are separate from the 1.4.0-beta Windows app. The desktop build does not require Rust or ship the experimental workers. See the [source release checklist](docs/source-release.md) before publishing.
 
 Install Visual Studio Build Tools with .NET desktop build tools, PowerShell 7 and Windows tar. From a fresh checkout:
 

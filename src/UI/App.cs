@@ -142,7 +142,7 @@ partial class MainWindow:BrandedForm {
         caption.Dock=DockStyle.Fill;caption.ForeColor=Wordmark.Mint;caption.TextAlign=ContentAlignment.MiddleLeft;
         Term(caption,"保存到另一块磁盘，避免覆盖原件","Save to another disk to protect originals.");
         var lang=B("English","简体中文",100,()=>{en=!en;Preferences.Set(en);Translate();});lang.Dock=DockStyle.Right;
-        var tutorial=B("新手教程","Tutorial",110,()=>Lesson.Open(this,false,true));
+        var tutorial=B("新手教程","Tutorial",110,()=>Walkthrough.ShowFor(this,"recovery",true));
         tutorial.Dock=DockStyle.Left;
         var lp=new Panel{Dock=DockStyle.Right,Width=216,Padding=new Padding(0,14,0,14)};
         lp.Controls.AddRange(new Control[]{tutorial,lang});
@@ -242,7 +242,9 @@ partial class MainWindow:BrandedForm {
                 MinimumSize=new Size(Math.Min(area.Width,700),Math.Min(area.Height,510));
                 WindowState=FormWindowState.Maximized;
             }
-            Translate();fitWorkspace();RefreshDisks();
+            Translate();fitWorkspace();
+            if(Lesson.AutoStart)Walkthrough.ShowFor(this,"recovery",false);
+            RefreshDisks();
         };
         FormClosing+=(o,e)=>{if(busy){token.Cancel();e.Cancel=true;status.Text=T("任务暂停后请再关闭","Close again after pause");}else source?.Dispose();};
     }

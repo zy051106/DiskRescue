@@ -68,6 +68,57 @@ class PortableForms {
         foreach(var b in All(page).OfType<ButtonBase>())
             if(string.IsNullOrWhiteSpace(b.AccessibleDescription))throw new Exception("No hint: "+b.Text);
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr GetWindow(IntPtr hwnd,int command);
+    static void ModalTour(Form owner,string temp){
+        var type=owner.GetType().Assembly.GetType("Walkthrough",true);
+        var flags=BindingFlags.NonPublic|BindingFlags.Instance;
+        using(var f=(Form)Activator.CreateInstance(type,flags,null,new object[]{owner,"home"},null)){
+            var shade=(Form)type.GetField("shade",flags).GetValue(f);
+            bool covered=false,ran=false;
+            f.Shown+=delegate{
+                f.BeginInvoke((Action)delegate{
+                    shade.Activate();
+                    for(var h=GetWindow(f.Handle,3);h!=IntPtr.Zero;h=GetWindow(h,3))
+                        if(h==shade.Handle)covered=true;
+                    ran=true;
+                    f.CancelButton.PerformClick();
+                });
+            };
+            type.GetMethod("Run",flags).Invoke(f,null);
+            File.Delete(Path.Combine(temp,"walk-home"));
+            Check(ran&&!covered&&!shade.Visible&&owner.Enabled,"modal tour stays above shade after activation and releases owner");
+        }
+    }
+    static void Tour(Form owner,string page,int steps,string temp){
+        var type=owner.GetType().Assembly.GetType("Walkthrough",true);
+        var flags=BindingFlags.NonPublic|BindingFlags.Instance;
+        using(var f=(Form)Activator.CreateInstance(type,flags,null,new object[]{owner,page},null)){
+            f.Opacity=0;
+            var shade=(Form)type.GetField("shade",flags).GetValue(f);
+            shade.Opacity=0;
+            shade.Bounds=owner.RectangleToScreen(owner.ClientRectangle);
+            shade.Show(owner);
+            f.Show(shade);
+            var ids=(string[])type.GetField("ids",flags).GetValue(f);
+            for(int i=0;i<steps;i++){
+                var target=owner.Controls.Find("dr_"+ids[i],true).Single();
+                var center=target.PointToScreen(new System.Drawing.Point(target.Width/2,target.Height/2));
+                if(!f.Visible||!shade.Bounds.Contains(center)||shade.Region.IsVisible(shade.PointToClient(center))||
+                    f.Bounds.IntersectsWith(target.Parent.RectangleToScreen(target.Bounds))||!shade.Bounds.Contains(f.Bounds))
+                    throw new Exception("Wrong spotlight: "+ids[i]+" "+center+" "+f.Bounds);
+                if(i==1){
+                    ((Button)type.GetField("back",flags).GetValue(f)).PerformClick();
+                    if((int)type.GetField("index",flags).GetValue(f)!=0)throw new Exception("Back");
+                    ((Button)f.AcceptButton).PerformClick();
+                }
+                ((Button)f.AcceptButton).PerformClick();
+            }
+            string path=Path.Combine(temp,"walk-"+page);
+            Check(!f.Visible&&File.ReadAllText(path)=="done",page+" walkthrough geometry and completion");
+            File.Delete(path);
+        }
+    }
     static void Practice(Assembly app){
         var type=app.GetType("Lesson",true);
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;
@@ -112,11 +163,13 @@ class PortableForms {
         using(var f=(Form)Activator.CreateInstance(assembly.GetType("Shell",true))){
             f.ShowInTaskbar=false; f.Opacity=0; f.Show();
             CheckIcons(f);
+            ModalTour(f,temp);
             Func<string,Button> button=s=>All(f).OfType<Button>().Single(b=>b.Text.Trim().StartsWith(s,StringComparison.Ordinal));
             Func<string,CheckBox> box=s=>All(f).OfType<CheckBox>().Single(b=>b.Text.Contains(s));
             Check(button("Start Recovery").Enabled,"home recovery entry");
             Hints(f);Practice(assembly);
             ResizeMatrix(f,"Home");
+            Tour(f,"home",4,temp);
             button("Start Transfer").PerformClick();
             Check(!button("Pause").Enabled&&!button("Cancel").Enabled&&!button("Skip").Enabled,"idle guards");
             box("SHA-256").Checked=true;
@@ -126,9 +179,11 @@ class PortableForms {
             Func<ListBox> list=()=>All(f).OfType<ListBox>().Single();
             Check(list().Items.Count==1,"deduplicate selection");
             ResizeMatrix(f,"Transfer");
+            Tour(f,"transfer",6,temp);
             Hints(f);
             button("简体中文").PerformClick();
             ResizeMatrix(f,"Chinese transfer");
+            Tour(f,"transfer",6,temp);
             Hints(f);
             Check(button("开始传输").Enabled&&box("SHA-256").Checked&&box("Robocopy").Checked&&list().Items.Count==1,"language preserves selection and options");
             pref.GetField("English").SetValue(null,true);
@@ -145,6 +200,9 @@ class PortableForms {
         }
         // Construct but do not show the main recovery screen: no device enumeration.
         using(var recovery=(Form)Activator.CreateInstance(assembly.GetType("MainWindow",true))){
+            recovery.GetType().GetMethod("Translate",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(recovery,null);
+            foreach(string id in new[]{"usb","index","preview","browse","smart","local"})
+                if(recovery.Controls.Find("dr_"+id,true).Length!=1)throw new Exception("Recovery tour: "+id);
             var strips=All(recovery).OfType<FlowLayoutPanel>().Where(p=>p.Parent is TableLayoutPanel).ToList();
             foreach(int w in new[]{710,860,1180,1500,740}){
                 recovery.ClientSize=new System.Drawing.Size(w,620);

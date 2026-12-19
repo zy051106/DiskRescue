@@ -1,6 +1,8 @@
 # DiskRescue · 文件传输与只读数据恢复
 
-**第一次使用？** 开始传输和开始恢复各有独立的新手教程。点击高亮按钮或选「下一步」看演示。关闭可稍后继续，跳过后也能点「新手教程」重看。模拟不会改动真实文件。恢复时请取消系统格式化提示，另存到另一块正常磁盘。
+**第一次使用？** 核对校验值后，把整个压缩包解压到正常的 Windows x64 电脑。打开 DiskRescue.exe，保留旁边的 Tools 文件夹。程序使用 .NET Framework，PDF 工具可能需要 Microsoft Visual C++ v14 x64 运行库。不要关闭系统安全保护。
+
+请点提示卡上的「下一步」，不用点高亮的按钮。「上一步」可回看，「跳过」或 Esc 退出。点「新手教程」可重看；传输和恢复页还有「模拟练习」。正常磁盘用传输；若系统要求格式化，请取消，使用恢复功能检查 exFAT 设备。另存到另一块正常磁盘并检查副本。
 
 [智能体协助边界](AGENTS.md) · [按钮说明](controls.json) · [下载清单](download.json)
 
@@ -55,6 +57,6 @@ DiskRescue 是离线 Windows 桌面工具，可在健康磁盘间复制文件，
 
 构建：安装 Visual Studio Build Tools 的 .NET 桌面组件、PowerShell 7 和 Windows tar。在仓库根文件夹运行 `./scripts/build.ps1 -Test`，打包用 `./scripts/build.ps1 -Package`。首次构建自动下载并校验依赖。测试只使用合成样本。
 
-[Rust 实验程序](rust-engine/README.md) 独立于 1.4.0-beta 桌面版。桌面版不需要安装 Rust，也不包含实验程序。发布前请查看[源码发布清单](docs/source-release.md)。
+[Rust 实验程序](https://github.com/zy051106/DiskRescue/tree/main/rust-engine) 独立于 1.4.0-beta 桌面版。桌面版不需要安装 Rust，也不包含实验程序。发布前请查看[源码发布清单](docs/source-release.md)。
 
 [恢复与续传说明](docs/recovery-guide.md) · [测试](docs/testing.md) · [安全说明](SECURITY.md)
