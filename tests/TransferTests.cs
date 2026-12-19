@@ -408,10 +408,9 @@ static class TransferTests {
         req=new TransferRequest{Inputs=new[]{src},Target=second};
         var engine=new TransferEngine(req);
         using(var locked=File.Open(files[2],FileMode.Open,FileAccess.Read,FileShare.None)){
-            var running=System.Threading.Tasks.Task.Run(()=>engine.Run());
-            SpinWait.SpinUntil(()=>Interlocked.Read(ref engine.Status.Traffic)>0||running.IsCompleted,10000);
-            engine.Command("pause");
-            running.GetAwaiter().GetResult();
+            engine.FirstStaged=()=>engine.Command("pause");
+            engine.Run();
+            Assert(engine.FirstStaged==null,"batch pause was triggered during staging");
         }
         Assert(engine.Status.Phase=="Paused"&&engine.Status.InFlight==0&&
             Directory.GetFiles(Path.Combine(second,"flat")).Length==engine.Status.Good,
@@ -425,11 +424,11 @@ static class TransferTests {
         var raceEngine=new TransferEngine(raceJob);
         var racePath=Path.Combine(race,"flat",Path.GetFileName(files[3]));
         using(var locked=File.Open(files[1],FileMode.Open,FileAccess.Read,FileShare.None)){
-            var running=System.Threading.Tasks.Task.Run(()=>raceEngine.Run());
-            SpinWait.SpinUntil(()=>Interlocked.Read(ref raceEngine.Status.Traffic)>0||running.IsCompleted,10000);
-            Directory.CreateDirectory(Path.GetDirectoryName(racePath));
-            using(var f=new StreamWriter(new FileStream(racePath,FileMode.CreateNew,FileAccess.Write)))f.Write("other application");
-            running.GetAwaiter().GetResult();
+            raceEngine.FirstStaged=()=>{
+                Directory.CreateDirectory(Path.GetDirectoryName(racePath));
+                using(var f=new StreamWriter(new FileStream(racePath,FileMode.CreateNew,FileAccess.Write)))f.Write("other application");
+            };
+            raceEngine.Run();
         }
         Assert(File.ReadAllText(racePath)=="other application"&&Run(raceJob).Good==97&&
             Directory.GetFiles(Path.GetDirectoryName(racePath)).Length==98,

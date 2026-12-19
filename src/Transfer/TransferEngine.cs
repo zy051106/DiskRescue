@@ -253,6 +253,9 @@ sealed partial class TransferEngine {
     double lastRate,lastLatency;
     public TransferEngine(TransferRequest request){job=request;}
     string T(string en,string cn)=>job.Chinese?cn:en;
+#if TRANSFER_TESTS
+    internal Action FirstStaged;
+#endif
     public void Command(string c){
         if(c=="pause"||c=="cancel")stop=c;
         if(c.StartsWith("skip:")&&active.ContainsKey(c.Substring(5)))skip[c.Substring(5)]=1;
@@ -1220,6 +1223,10 @@ sealed partial class TransferEngine {
                         m.Part=part;
                         lock(ready)ready.Add(new KeyValuePair<Mark,string>(m,line));
                         Interlocked.Add(ref Status.InFlight,m.Size);
+#if TRANSFER_TESTS
+                        // Trigger test commands before this batch can be published.
+                        Interlocked.Exchange(ref FirstStaged,null)?.Invoke();
+#endif
                         return;
                     }
                     Record(m,"Done");Interlocked.Add(ref Status.Bytes,m.Size);

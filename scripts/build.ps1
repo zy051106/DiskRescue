@@ -27,7 +27,7 @@ if (!$Test -and !$Package) { return }
 . "$PSScriptRoot\test-scratch.ps1"
 $tempTest=New-RescueScratch
 try {
-    & $compiler @flags /target:exe /main:Tests "/out:$tempTest\Tests.exe" @main "$root\tests\Tests.cs" "$root\tests\SmartTests.cs" "$root\tests\TransferTests.cs"
+    & $compiler @flags /define:TRANSFER_TESTS /target:exe /main:Tests "/out:$tempTest\Tests.exe" @main "$root\tests\Tests.cs" "$root\tests\SmartTests.cs" "$root\tests\TransferTests.cs"
     if ($LASTEXITCODE) { throw 'Test build failed' }
     & "$tempTest\Tests.exe" $tempTest $dest
     if ($LASTEXITCODE) { throw 'Tests failed' }
