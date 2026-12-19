@@ -3,6 +3,23 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  rust-lab:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test experimental Windows workers on synthetic data
+        shell: pwsh
+        run: |
+          # The lab rejects non-C: fixtures, including the runner's default scratch drive.
+          $scratch = Join-Path $env:LOCALAPPDATA ("DiskRescueCI-" + [guid]::NewGuid().ToString('N'))
+          if ([IO.Path]::GetPathRoot($scratch) -ne 'C:\') { throw 'Expected local C: scratch' }
+          $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Path $scratch).FullName
+          cargo test --manifest-path rust-engine/Cargo.toml --locked --offline --all-targets
+          if ($LASTEXITCODE) { throw 'Rust tests failed' }
+          [IO.Directory]::Delete($scratch, $false)
   test:
     runs-on: windows-2022
     timeout-minutes: 20

@@ -104,6 +104,19 @@ class Tests {
             Assert(File.ReadAllBytes(Path.Combine(sub,"tail")).Skip(5).All(b=>b==0),"valid data length zero padding");
             Assert(File.Exists(Path.Combine(r.Folder,"Own.bat.disabled"))&&File.Exists(Path.Combine(sub,"_CON"))&&File.Exists(Path.Combine(sub,"a_b (2)")),"unsafe names neutralized");
             string report=Path.Combine(r.Folder,"Recovery.tsv");
+            var depth=Fixture();var deep=Open(depth);
+            var original=deep.Root.Walk().Single(x=>x.Cluster==6);
+            var parent=deep.Root.Walk().Single(x=>x.Children.Contains(original));
+            parent.Name=new string('a',185);
+            original.Name=new string('b',170)+".docx";
+            original.PathInSource="/"+parent.Name+"/"+original.Name;
+            var longJob=new RecoveryEngine(depth,deep,new Counters(),CancellationToken.None){Reserve=0};
+            longJob.Run(new[]{original},dir);
+            string compact=longJob.Copies[original];
+            Assert(compact.Length<=235&&compact.EndsWith(".docx")&&File.ReadAllBytes(compact).SequenceEqual(data),
+                "long path recovery retains extension and bytes");
+            Assert(File.ReadAllText(Path.Combine(longJob.Folder,"Recovery.tsv")).Contains(original.PathInSource)&&
+                Guard.Compact(dir,"auto.bat","1").EndsWith(".disabled"),"long path mapping and disabled extension");
             var second=new Counters();var rr=new RecoveryEngine(m,v,second,CancellationToken.None){Reserve=0};
             rr.Run(rr.ResumeSelection(report),dir,report);
             Assert(second.Skipped==7&&second.Good==0,"verified resume");

@@ -1,0 +1,12 @@
+[package]
+name = "diskrescue-lab"
+version = "1.4.0-alpha"
+edition = "2021"
+authors = ["zy051106"]
+license = "Apache-2.0"
+publish = false
+default-run = "diskrescue-lab"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

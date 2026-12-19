@@ -16,6 +16,9 @@ partial class MainWindow {
         if(selected.Count!=1||selected.First().Directory)return false;
         using(var form=Checklist(selected.ToList(),@"C:\test")){
             if(form.AcceptButton!=form.CancelButton||((Button)form.AcceptButton).DialogResult!=DialogResult.Cancel)return false;
+            if((RecoveryLayout)form.Tag!=RecoveryLayout.Simple)return false;
+            ((RadioButton)form.Controls.Find("AdvancedMode",true).Single()).Checked=true;
+            if((RecoveryLayout)form.Tag!=RecoveryLayout.Advanced)return false;
         }
         busy=true;StartSmart();busy=false;
         return recent==null&&!runningSmart;
@@ -82,6 +85,26 @@ class SmartTests {
         Test(rows[7].Status==State.Damaged&&rows[8].Status==State.Healthy&&rows[9].Status==State.Partial,"bad image, decoded JPEG and truncated JPEG");
         Test(rows[10].Status==State.Partial,"UTF-16 NUL salvage");
         Test(paths.Select(Digest).SequenceEqual(before),"synthetic inputs unchanged");
+        Test(j.Layout==RecoveryLayout.Simple&&SmartJob.Labels.All(x=>!Directory.Exists(Path.Combine(j.Root,x)))
+            &&Directory.GetFiles(j.Root,"Review-*.txt",SearchOption.AllDirectories).Length==0,"simple default without category or review clutter");
+        Test(rows[0].Output==Path.Combine(j.Root,"test",Path.GetFileName(good))&&Digest(rows[0].Output)==before[0],
+            "local simple includes healthy file in original tree");
+        Test(rows[1].Output==Path.Combine(j.Root,"test",Path.GetFileName(truncated))&&Digest(rows[1].Output+".original.bak")==before[1]
+            &&Digest(rows[1].Output)==rows[1].CopyHash,"verified repair takes primary name with byte-identical backup");
+        Test(rows[3].Output.EndsWith(".tmp")&&rows[7].Output.EndsWith(".damaged.bak")&&rows[9].Output.EndsWith(".partial.png")
+            &&File.Exists(rows[9].Output),"temporary, damaged and partial files distinguished");
+        var advanced=new SmartJob(j.Items,j.Local,null,null,new Counters(),CancellationToken.None,0){Layout=RecoveryLayout.Advanced};
+        advanced.Run(dir);
+        Test(SmartJob.Labels.All(x=>Directory.Exists(Path.Combine(advanced.Root,x)))&&advanced.Rows[0].Output==""
+            &&advanced.Rows[1].Output.StartsWith(Path.Combine(advanced.Root,SmartJob.Labels[1]))
+            &&Directory.GetFiles(Path.Combine(advanced.Root,SmartJob.Labels[3]),"Review-*.txt").Length>0,"advanced keeps legacy layout and local read-only checks");
+        var collisions=new Dictionary<Entry,string>{
+            {new Entry{Name="note.txt",PathInSource="/_DiskRescue/note.txt"},good},
+            {new Entry{Name="NOTE.txt",PathInSource="/_DiskRescue/NOTE.txt"},img}};
+        var collision=new SmartJob(collisions.Keys.ToList(),collisions,null,null,new Counters(),CancellationToken.None,0);
+        collision.Run(dir);
+        Test(collision.Rows.Select(x=>x.Output).Distinct(StringComparer.OrdinalIgnoreCase).Count()==2
+            &&collision.Rows.All(x=>Path.GetDirectoryName(x.Output)!=collision.Report&&Digest(x.Output)==x.Hash),"reserved folder and case collisions do not overwrite");
         Test(SmartJob.LoadLocal(j.Journal).SequenceEqual(paths)&&File.Exists(Path.Combine(j.Report,"Results.html"))&&File.Exists(Path.Combine(j.Report,"Results.csv")),"local restart manifest and reports");
         var one=j.Items.Single(e=>e.Name=="a.jpg");
         var resume=new SmartJob(new List<Entry>{one},j.Local,null,null,new Counters(),CancellationToken.None,0){Resume=j.Journal};
@@ -106,6 +129,10 @@ class SmartTests {
         var media=new SmartJob(fs.Root.Walk().Where(e=>!e.Deleted).ToList(),null,disk,fs,new Counters(),CancellationToken.None,0);
         media.Run(dir);
         Test(media.Rows.Count==7&&File.Exists(media.Journal),"image recovery through health checks");
+        var again=new SmartJob(media.Items,null,disk,fs,new Counters(),CancellationToken.None,0){Resume=media.Journal};
+        again.Run(dir);
+        Test(again.Rows.All(x=>x.Path.StartsWith(again.Root+"\\")&&File.Exists(x.Path)&&Digest(x.Path)==x.Hash)
+            &&media.Rows.All(x=>File.Exists(x.Path)),"simple image resume is independent, preserving previous job");
         var malicious=file("unsafe.zip",Zip("../escape.txt","unsafe","safe.txt","verified"));
         var clean=Batch(new[]{malicious},dir).Rows.Single();
         Test(clean.Status==State.Partial&&Directory.GetFiles(clean.Output,"*",SearchOption.AllDirectories).Length==1

@@ -1,10 +1,26 @@
 # DiskRescue
 
-**Windows x64 · 1.3.5-beta · Apache-2.0 · by zy051106** | [简体中文](README.zh-CN.md)
+**Windows x64 · 1.3.16-beta · Apache-2.0 · by zy051106** | [简体中文](README.zh-CN.md)
+
+DiskRescue is an offline Windows desktop tool for copying files between healthy disks and recovering data from exFAT volumes or images. It does not repair partitions in place.
+
+- **Healthy disk:** use [File Transfer](docs/transfer.md) for copy-only transfers with optional SHA-256 verification.
+- **Damaged volume:** read the [recovery guide](docs/recovery-guide.md) first. Save recovered files to a different physical disk. If a device repeatedly disconnects, stop using it.
+- **Source ZIP:** [build from source](#build-from-source). The source archive does not contain a ready-to-run executable.
+
+### Smart Recovery output
+
+Choose a mode before confirming. **Simple Mode** (default) opens one new folder with the selected tree, including verified copies of local inputs. Repaired files take the intended name; replaced or damaged originals use .bak, Office locks .tmp, and partial content .salvaged or .partial.*. Reports and resume logs live in _DiskRescue. Results remains available. **Advanced Mode** retains the five categories and checks local originals in place. Both modes keep sources unchanged. Names may be shortened, disabled or numbered for safety. A new simple run, including resume, needs space for the selected data plus repairs and the 10 GiB reserve.
+
+### Retrying long paths (1.3.15 beta)
+
+Use a short, existing destination outside the source disk. Recovery may relocate long paths to compact hashed names. Refer to Recovery.tsv for original names. To retry ERROR records from your own trusted journal, run DiskRescue.exe --retry-journal "C:\backup\Recovery.tsv" "C:\backup" 1 (replace 1 with the verified USB disk number). The USB reader requests elevation. The command checks volume identity and matches entry IDs, falling back to unique active paths of the same size. It does not verify that the source data is intact. A changed index or inconsistent reads are reasons to stop, preserve the source and consider professional imaging.
 
 Copy files between healthy local disks, recover exFAT media read-only, or inspect existing copies offline. No sign-in or cloud upload.
 
 ![Home](docs/home.png)
+
+Screenshots show the 1.3.0-beta interface; controls may differ in newer builds.
 
 ## File Transfer — healthy disks only
 
@@ -19,13 +35,15 @@ See [transfer and resume](docs/transfer.md) and [performance notes](docs/perform
 ## Data Recovery · choose Start Recovery on Home
 
 1. Extract the entire Windows ZIP on a healthy drive. Keep Tools next to DiskRescue.exe. Requires .NET Framework 4.8 and [Microsoft Visual C++ v14 x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-2. Run DiskRescue.exe, switch to English, choose Local files / Local folder or open an image. For a non-system USB disk, verify the model and capacity before approving the separate read-only helper. Select the partition and Diagnose.
+2. Run DiskRescue.exe, choose Local files / Local folder or open an image. For a non-system USB disk, verify the model and capacity before approving the separate read-only helper. Select the partition and Diagnose.
 3. Check the selection and choose a destination on another physical disk for USB recovery. Keep 10 GiB spare. Smart Recovery shows a review list; Cancel is the default. Confirm to start.
 4. Review Results, inspect important files and retain originals. A verified copy is not proof that the source was intact. Never run recovered scripts or macros.
 
 Supports exFAT directory recovery, not NTFS/FAT32 extraction or in-place partition repair. Office Open XML, common ZIP, PDF, JPEG/PNG/BMP and selected text formats have best-effort checks. See [Recovery guide](docs/recovery-guide.md) for limits, reports and resume.
 
 ## Build from source
+
+The [Rust experiments](rust-engine/README.md) are separate from the 1.3.16-beta Windows app. The desktop build does not require Rust or ship the experimental workers. See the [source release checklist](docs/source-release.md) before publishing.
 
 Install Visual Studio Build Tools with .NET desktop build tools, PowerShell 7 and Windows tar. From a fresh checkout:
 

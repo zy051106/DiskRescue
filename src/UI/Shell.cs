@@ -29,7 +29,7 @@ sealed class Shell:Form {
     readonly Timer timer=new Timer{Interval=250};
     readonly Stopwatch elapsed=new Stopwatch();
     string target="",selectionId;
-    bool verified,transfer,active,stopping;
+    bool verified,transfer,active,stopping,preferRobo,pauseOnStart;
     Button start,pause,skip,cancel,home,language;
     Label destination,detail,speed,phase,totals;
     ListBox list;
@@ -42,12 +42,12 @@ sealed class Shell:Form {
     TransferRequest request;
     readonly List<Control> controls=new List<Control>();
     public Shell(){
-        Text="DiskRescue    /    1.3.5-beta";Font=small;ForeColor=navy;BackColor=light;
+        Text="DiskRescue    /    1.3.16-beta";Font=small;ForeColor=navy;BackColor=light;
         StartPosition=FormStartPosition.CenterScreen;
         AutoScaleMode=AutoScaleMode.None;
         ClientSize=new Size(1040,732);MinimumSize=new Size(800,560);
         Controls.Add(body);timer.Tick+=(s,e)=>Tick();
-        FormClosing+=(s,e)=>{if(active){e.Cancel=true;Send("pause");}};
+        FormClosing+=(s,e)=>{if(active){e.Cancel=true;pauseOnStart=true;Send("pause");}};
         Build(false);
     }
     Label L(Control parent,string text,int x,int y,int w,int h,Font font=null,Color? color=null){
@@ -109,12 +109,13 @@ sealed class Shell:Form {
             if(recents.SelectedIndex<0||jobs.Count==0)return;
             request=jobs[recents.SelectedIndex];selectionId=request.Id;
             sources.Clear();sources.AddRange(request.Inputs);target=request.Target;verified=request.Verify;
+            preferRobo=request.PreferRobo;
             Build(true);
         };
         recents.DoubleClick+=(s,e)=>resume();
         B(p,T("Resume / retry selected","继续 / 重试所选任务"),28,600,228,resume);
         B(p,T("Show logs","查看日志"),270,600,140,()=>{if(Directory.Exists(Jobs.Home))Process.Start("explorer.exe","\""+Jobs.Home+"\"");});
-        L(p,"DiskRescue   1.3.5-beta     /     zy051106",29,654,790,31,small,gray);
+        L(p,"DiskRescue   1.3.16-beta     /     zy051106",29,654,790,31,small,gray);
     }
     internal static List<Tuple<TransferRequest,DateTime>> ReadRecent(){
         var result=new List<Tuple<TransferRequest,DateTime>>();
@@ -183,7 +184,10 @@ sealed class Shell:Form {
         var verify=new CheckBox{Text=T("Verified Copy   ·   SHA-256","完整校验   ·   SHA-256"),Left=22,Top=216,Width=285,Height=28,Checked=verified};
         card.Controls.Add(verify);controls.Add(verify);
         verify.CheckedChanged+=(s,e)=>{verified=verify.Checked;Reset();};
-        L(card,T("Off = Fast Copy (size only)   /   Keep both on conflict   /   Never delete originals","未勾选为快速复制（核对大小）   /   重名保留两份   /   不删除原件"),312,214,632,32,small,gray);
+        var robo=new CheckBox{Text=T("Prefer Robocopy /MT:8","优先 Robocopy /MT:8"),Left=312,Top=216,Width=245,Height=28,Checked=preferRobo};
+        card.Controls.Add(robo);controls.Add(robo);
+        robo.CheckedChanged+=(s,e)=>{preferRobo=robo.Checked;Reset();};
+        L(card,T("Fast Copy: size check · Keep originals & both copies","快速复制核对大小 · 保留原件及重名副本"),560,214,390,32,small,gray);
         totals=L(card,"",22,250,917,33,small,teal);
         phase=L(p,"",29,386,950,39,medium);
         progress=new ProgressBar{Left=29,Top=434,Width=962,Height=13,Maximum=1000};p.Controls.Add(progress);
@@ -194,7 +198,7 @@ sealed class Shell:Form {
         pause=B(p,T("Pause","暂停"),260,620,130,()=>Send("pause"));
         skip=B(p,T("Skip current","跳过当前文件"),405,620,163,()=>Send("skip"));
         cancel=B(p,T("Cancel","取消"),585,620,130,()=>Send("cancel"));
-        B(p,T("New task","新建任务"),781,620,209,()=>{sources.Clear();target="";verified=false;selectionId=null;Build(true);});
+        B(p,T("New task","新建任务"),781,620,209,()=>{sources.Clear();target="";verified=preferRobo=false;selectionId=null;Build(true);});
         pause.Enabled=skip.Enabled=cancel.Enabled=false;
         UpdateList();
     }
@@ -223,24 +227,54 @@ sealed class Shell:Form {
             }
         }
     }
+    // UI estimate only. The worker always rescans and validates its own inputs.
+    internal static long? SelectionBytes(string[] paths,Func<bool> stale){
+        if(stale())return null;
+        if(paths.Length>=64){
+            string parent=Path.GetDirectoryName(paths[0]);
+            if(!string.IsNullOrEmpty(parent)&&Path.IsPathRooted(parent)&&
+               string.Equals(Path.GetPathRoot(parent),Path.GetPathRoot(Environment.SystemDirectory),StringComparison.OrdinalIgnoreCase)&&
+               paths.All(p=>Path.GetDirectoryName(p)==parent)){
+                var remaining=new HashSet<string>(paths,StringComparer.Ordinal);
+                if(remaining.Count==paths.Length){
+                    long sum=0;
+                    try{
+                        // Bound work when the user selected only a few files in a large directory.
+                        foreach(var entry in new DirectoryInfo(parent).EnumerateFileSystemInfos().Take(paths.Length*2)){
+                            if(stale())return null;
+                            if(!remaining.Remove(entry.FullName))continue;
+                            if(!(entry is FileInfo file))return null;
+                            sum=checked(sum+file.Length);
+                            if(remaining.Count==0)return sum;
+                        }
+                    }catch(UnauthorizedAccessException){}
+                    catch(IOException){}
+                }
+            }
+        }
+        long total=0;
+        foreach(string path in paths){
+            if(stale())return null;
+            var file=new FileInfo(path);
+            if((file.Attributes&FileAttributes.Directory)!=0)return null;
+            total=checked(total+file.Length);
+        }
+        return total;
+    }
     async void UpdateList(){
         int current=++version;
         list.BeginUpdate();list.Items.Clear();list.Items.AddRange(sources.ToArray());list.EndUpdate();
         destination.Text=target.Length==0?T("Select a local folder","选择本地目录"):target;
         phase.Text=selectionId!=null?T("Resume or retry unfinished files","继续或重试未完成文件"):T("Ready to copy","等待复制");
         detail.Text=T("Drop files or folders onto the source list. Use Data Recovery for damaged drives.","拖放文件或目录到来源列表。故障盘请使用数据恢复。");
+        if(preferRobo)detail.Text=T("Robocopy: one flat folder, 64+ small files, new output on the system SSD. Other tasks use DiskRescue.","Robocopy：系统 SSD 上的单层文件夹，至少 64 个小文件且目标目录为新建。其他情况使用自主引擎。");
         string path=target;var picks=sources.ToArray();
         totals.Text=picks.Length+T(" selected"," 项已选择");
         try{
             string info=await Task.Run(()=>{
-                long bytes=0;bool folder=false;
-                foreach(var s in picks){
-                    if(current!=version)return "";
-                    var file=new FileInfo(s);
-                    if((file.Attributes&FileAttributes.Directory)!=0){folder=true;break;}
-                    bytes+=file.Length;
-                }
-                return (folder?T("Folders counted at start","启动时统计目录"):Counters.Size(bytes))+
+                var bytes=SelectionBytes(picks,()=>current!=version);
+                if(current!=version)return "";
+                return (!bytes.HasValue?T("Folders counted at start","启动时统计目录"):Counters.Size(bytes.Value))+
                     (path==""?"":"     "+T("Free: ","可用：")+Counters.Size(new DriveInfo(Path.GetPathRoot(path)).AvailableFreeSpace));
             });
             if(current==version&&!active)totals.Text+="     ·     "+info;
@@ -254,40 +288,95 @@ sealed class Shell:Form {
         using(var pen=new Pen(teal,2))e.Graphics.DrawLines(pen,points);
     }
 
+    internal static Process LaunchWorker(string executable,bool prepare,bool ephemeral=false){
+        var config=new ProcessStartInfo(executable,prepare?"--transfer-ready":"--transfer-worker"){
+            CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,
+            StandardOutputEncoding=new UTF8Encoding(false),WorkingDirectory=Path.GetDirectoryName(executable)};
+        if(ephemeral)config.EnvironmentVariables["DISKRESCUE_EPHEMERAL"]="1";
+        var process=Process.Start(config);
+        try{
+            if(prepare){
+                var read=process.StandardOutput.ReadLineAsync();
+                if(!read.Wait(15000)||read.Result!="ready")throw new IOException("Transfer startup failed");
+            }
+            return process;
+        }catch{ReleaseIdle(process);throw;}
+    }
+    internal static bool ReleaseIdle(Process process){
+        using(process){
+            try{process.StandardInput.Close();}catch(IOException){}
+            return process.WaitForExit(5000)&&process.ExitCode==0;
+        }
+    }
+    internal static bool PrepareOnReview(string setting)=>setting==null||setting=="1";
+    internal static async Task DiscardPreparation(Task<Process> pending){
+        if(pending==null)return;
+        try{
+            var idle=await pending.ConfigureAwait(false);
+            await Task.Run(()=>ReleaseIdle(idle)).ConfigureAwait(false);
+        }catch{ /* No request has been sent. */ }
+    }
+    internal static async Task<Process> TakePreparation(Task<Process> pending){
+        if(pending==null)return null;
+        if(!pending.IsCompleted&&await Task.WhenAny(pending,Task.Delay(250)).ConfigureAwait(false)!=pending){
+            _=DiscardPreparation(pending);
+            return null;
+        }
+        try{
+            var idle=await pending.ConfigureAwait(false);
+            if(!idle.HasExited)return idle;
+            idle.Dispose();
+        }catch{ /* Fall back only while no job was submitted. */ }
+        return null;
+    }
     async void Begin(){
         if(active||sources.Count==0||target.Length==0){
             if(!active)detail.Text=T("Select a source and destination first.","请先选择来源和目标目录。");return;
         }
+        string exe=Application.ExecutablePath;
+        Task<Process> pending=null;
         using(var review=new Form{Text=T("Confirm copy","确认复制"),Width=760,Height=480,StartPosition=FormStartPosition.CenterParent,Font=small,BackColor=light}){
             var inputs=new ListBox{Left=20,Top=55,Width=700,Height=195,HorizontalScrollbar=true};
             inputs.Items.AddRange(sources.ToArray());review.Controls.Add(inputs);
             L(review,T("Sources","来源")+"   ·   "+sources.Count,20,8,700,40,medium);
             review.Controls.Add(new TextBox{ReadOnly=true,Text=target,Left=20,Top=270,Width=700});
-            L(review,(verified?"SHA-256":T("Fast Copy","快速复制"))+T(" · Keep both · Originals retained"," · 重名保留两份 · 保留原件"),20,313,700,36);
+            L(review,(verified?"SHA-256":preferRobo?T("Fast · Prefer Robocopy","快速 · 优先 Robocopy"):T("Fast Copy","快速复制"))+T(" · Keep both · Originals retained"," · 重名保留两份 · 保留原件"),20,313,700,36);
             var back=new Button{Left=385,Top=373,Height=40,Width=145,Text=T("Cancel","取消"),DialogResult=DialogResult.Cancel};
             var ok=new Button{Left=548,Top=373,Height=40,Width=170,Text=T("Confirm and copy","确认复制"),DialogResult=DialogResult.OK};
             review.Controls.AddRange(new Control[]{back,ok});review.AcceptButton=back;review.CancelButton=back;
             review.Shown+=(s,e)=>back.Focus();
-            if(review.ShowDialog(this)!=DialogResult.OK)return;
+#if TRANSFER_PREVIEW
+            if(PrepareOnReview(Environment.GetEnvironmentVariable("DISKRESCUE_PREPARE_WORKER")))
+                pending=Task.Run(()=>LaunchWorker(exe,true));
+#endif
+            if(review.ShowDialog(this)!=DialogResult.OK){
+                _=DiscardPreparation(pending);
+                return;
+            }
         }
         if(selectionId==null)request=new TransferRequest{Inputs=sources.ToArray(),Target=target,Verify=verified};
+        request.PreferRobo=preferRobo;
         request.Protected=Preferences.Protected.Union(request.Protected).ToArray();request.Chinese=!Preferences.English;
         selectionId=request.Id;
-        active=true;stopping=false;history.Clear();
+        version++; // Stop outstanding size estimates before the real copy starts.
+        active=true;stopping=false;pauseOnStart=false;history.Clear();
         foreach(var b in controls)b.Enabled=false;
-        pause.Enabled=skip.Enabled=cancel.Enabled=true;
+        pause.Enabled=skip.Enabled=cancel.Enabled=false;
         live=new TransferProgress();lastTick=lastMoved=lastBytes=lastFiles=0;
         elapsed.Restart();timer.Start();
         try{
-            var config=new ProcessStartInfo(Application.ExecutablePath,"--transfer-worker"){
-                CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,
-                StandardOutputEncoding=new UTF8Encoding(false),WorkingDirectory=AppDomain.CurrentDomain.BaseDirectory};
-            using(child=Process.Start(config)){
-                var process=child;
+            var prepared=await TakePreparation(pending);
+            using(var process=prepared??await Task.Run(()=>LaunchWorker(exe,false))){
+                if(pauseOnStart){process.StandardInput.Close();live.Phase="Paused";return;}
                 await Task.Run(()=>{
                     var payload=new UTF8Encoding(false).GetBytes(Jobs.Json(request)+"\n");
                     process.StandardInput.BaseStream.Write(payload,0,payload.Length);
                     process.StandardInput.BaseStream.Flush();
+                });
+                child=process;
+                pause.Enabled=skip.Enabled=cancel.Enabled=true;
+                if(pauseOnStart)Send("pause");
+                await Task.Run(()=>{
                     string line;
                     while((line=process.StandardOutput.ReadLine())!=null)live=Jobs.Parse<TransferProgress>(line);
                     process.WaitForExit();
@@ -296,7 +385,7 @@ sealed class Shell:Form {
             }
         }catch(Exception ex){live=new TransferProgress{Phase="Error",Note=ex.Message};}
         finally{
-            timer.Stop();elapsed.Stop();active=false;stopping=false;Tick();
+            child=null;timer.Stop();elapsed.Stop();active=false;stopping=false;Tick();
             foreach(var b in controls)b.Enabled=true;
             pause.Enabled=skip.Enabled=cancel.Enabled=false;
             if(live.Phase=="Completed"){selectionId=null;start.Text=T("Copy again","再次复制");}
@@ -332,7 +421,8 @@ sealed class Shell:Form {
             Local(p.Phase)+"    "+Counters.Size(done)+" / "+Counters.Size(p.Total);
         speed.Text=T("Current ","当前 ")+Counters.Size((long)rate)+"/s     "+T("Average ","平均 ")+Counters.Size((long)avg)+"/s     ETA "+eta+"     "+T("Workers ","并发 ")+p.Workers;
         totals.Text=T("Files ","文件 ")+p.Count+"     ✓ "+p.Good+"     × "+p.Failed+"     ↷ "+p.Skipped+"       "+T("Free at scan: ","扫描时可用：")+Counters.Size(p.Free);
-        detail.Text=(active?p.Current+"\r\n":"")+p.Note;
+        if(active)skip.Enabled=child!=null&&p.Backend!="Robocopy";
+        detail.Text=(active?p.Backend+" · "+p.Current+"\r\n":"")+p.Note;
     }
     internal static string WaitMessage(long ms)=>ms<10000?"":T("Waiting for device","等待设备响应")+
         (ms>=30000?T("   ·   Wait, pause or cancel","   ·   可等待、暂停或取消"):"");

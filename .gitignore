@@ -1,8 +1,11 @@
 /.cache/
 /build/
+/rust-engine/target/
 /dist/
 .vs/
 bin/
+!rust-engine/src/bin/
+!rust-engine/src/bin/tree-copy.rs
 obj/
 *.user
 *.suo
@@ -31,3 +34,12 @@ Rescue-*/
 SmartRecovery-*/
 Sample-Verification/
 USB-Recovery/
+Final-*/
+recup_dir.*/
+*.etl
+*.dmp
+*.pfx
+*.pem
+*.key
+*.vhd
+*.vhdx

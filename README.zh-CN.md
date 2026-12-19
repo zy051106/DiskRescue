@@ -1,8 +1,24 @@
 # DiskRescue · 文件传输与只读数据恢复
 
-Windows x64 · 1.3.5-beta · 作者 zy051106 · Apache-2.0 · [English](README.md)
+Windows x64 · 1.3.16-beta · 作者 zy051106 · Apache-2.0 · [English](README.md)
+
+DiskRescue 是离线 Windows 桌面工具，可在健康磁盘间复制文件，也能从 exFAT 分区或镜像恢复数据，不会在原盘上修复分区。
+
+- **健康磁盘**：使用[文件传输](docs/transfer.md)，保留原件，可选 SHA-256 复检。
+- **受损分区**：先看[恢复指南](docs/recovery-guide.md)，将文件保存到另一块物理磁盘。如果设备反复断连，请停止使用。
+- **源码压缩包**：不包含可执行程序，构建步骤见本页末尾。
+
+### 一键检测与修复的输出方式
+
+确认前可选模式。**简单模式（默认）** 完成后自动打开一个新总文件夹，按原目录整合，也包含电脑原件的校验副本。通过复检的修复件使用正式文件名，旧版和损坏文件以 .bak 保留，Office 锁文件标为 .tmp，部分内容标为 .salvaged 或 .partial.*。报告和续传记录在 _DiskRescue，仍可点「查看结果」。**高级模式** 保留五分类，电脑原件只读检测，正常文件不重复复制。两种模式均不改源文件，必要时缩短路径、禁用危险扩展名或给同名文件编号。简单模式（含续传）需要整批文件及修复件的空间，另预留 10 GiB。
+
+### 长路径恢复与重试
+
+请选择源盘以外的短保存目录。路径过长时会自动生成短名称；原路径与实际位置记录在 Recovery.tsv。仅使用自己的可信日志：运行 DiskRescue.exe --retry-journal "C:\backup\Recovery.tsv" "C:\backup" 1（将 1 替换为已核对的 USB 磁盘编号）。授权只读助手后，仅重试同一卷的 ERROR 项。文件 ID 变动时仅匹配路径和大小唯一的活动文件。副本校验不代表源内容无损。如出现重复读取不一致，请停止读盘并考虑专业镜像恢复。
 
 ![首页](docs/home.png)
+
+截图展示的是 1.3.0-beta 界面，新版本的控件可能有所不同。
 
 首次默认英文，右上角切换简体中文，自动记住选择。将整个压缩包解压到正常磁盘，保留 Tools 目录。
 
@@ -22,9 +38,11 @@ Windows x64 · 1.3.5-beta · 作者 zy051106 · Apache-2.0 · [English](README.m
 
 1. 解压到正常磁盘，保留 Tools 文件夹。需要 .NET Framework 4.8 和 [微软 Visual C++ v14 x64 运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。
 2. 双击 DiskRescue.exe，优先选择电脑副本或镜像。连接 U 盘时核对型号、容量，批准只读助手后选分区，点击“诊断与索引”。
-3. 勾选文件，选择另一块物理磁盘，额外预留 10 GiB。点击“一键检测与修复”，逐项核对后手动确认。默认取消。
-4. 查看分类结果，打开重要文档抽查，保留原件。不要运行恢复出的脚本和宏。程序不支持 NTFS/FAT32 文件提取或原盘修复。
+3. 勾选文件，选择另一块物理磁盘，额外预留 10 GiB。点击“一键检测与修复”，选择模式后确认一次。默认焦点在取消。
+4. 重要文档建议抽查，保留原件。不要运行恢复出的脚本和宏。程序不支持 NTFS/FAT32 文件提取或原盘修复。
 
 构建：安装 Visual Studio Build Tools 的 .NET 桌面组件、PowerShell 7 和 Windows tar。在仓库根目录运行 `./scripts/build.ps1 -Test`，打包用 `./scripts/build.ps1 -Package`。首次构建自动下载并校验依赖。测试只使用合成样本。
+
+[Rust 实验程序](rust-engine/README.md) 独立于 1.3.16-beta 桌面版。桌面版不需要安装 Rust，也不包含实验程序。发布前请查看[源码发布清单](docs/source-release.md)。
 
 [恢复与续传说明](docs/recovery-guide.md) · [测试](docs/testing.md) · [安全说明](SECURITY.md)

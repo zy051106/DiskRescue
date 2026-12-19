@@ -13,7 +13,15 @@ using System.Globalization;
 
 static class Program {
     [STAThread] public static void Main(string[] args){
+        if(args.Length==4&&args[0]=="--retry-journal"){
+            try{Environment.ExitCode=RetryJournal.Run(args[1],args[2],int.Parse(args[3]));}
+            catch(Exception ex){Console.Error.WriteLine(ex.Message);Environment.ExitCode=2;}
+            return;
+        }
         if(args.Length==1&&args[0]=="--transfer-worker"){Environment.ExitCode=Jobs.Worker();return;}
+#if TRANSFER_PREVIEW
+        if(args.Length==1&&args[0]=="--transfer-ready"){Environment.ExitCode=Jobs.Worker(true);return;}
+#endif
         if(args.Length>0&&args[0]=="--pdf-pages"){try{Environment.ExitCode=Render.Worker(args);}catch{Environment.ExitCode=10;}return;}
         if(args.Length>0&&args[0]=="--read-usb"){try{UsbSource.Serve(args);}catch{}return;}
         StartDesktop();
@@ -92,7 +100,7 @@ partial class MainWindow:Form {
     }
     void AddRow(TableLayoutPanel layout,int row,Control c){layout.Controls.Add(c,0,row);}
     public MainWindow(){
-        Text="DiskRescue   •   Data Recovery   |   1.3.5-beta   ·   zy051106";Font=normal;BackColor=light;ForeColor=navy;
+        Text="DiskRescue   •   Data Recovery   |   1.3.16-beta   ·   zy051106";Font=normal;BackColor=light;ForeColor=navy;
         StartPosition=FormStartPosition.CenterScreen;MinimumSize=new Size(1060,650);Size=new Size(1270,815);
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;

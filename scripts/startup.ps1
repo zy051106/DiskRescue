@@ -4,7 +4,9 @@ $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $old=(Resolve-Path "$root\build\baseline-132\DiskRescue.exe").Path
 $new=if($Preview){(Resolve-Path "$root\build\preview\DiskRescue.exe").Path}else{(Resolve-Path "$root\build\DiskRescue.exe").Path}
-$dir=(New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ('RescueTest-'+[guid]::NewGuid().ToString('N')))).FullName
+. "$PSScriptRoot\test-scratch.ps1"
+$dir=New-RescueScratch
+try {
 $compiler=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $compiler /nologo /target:exe /platform:x64 /optimize+ "/out:$dir\StartupProbe.exe" "$root\tests\StartupProbe.cs"
 if($LASTEXITCODE){throw 'Cannot compile launch probe'}
@@ -32,4 +34,7 @@ foreach($count in 0,100){
             "jobs=$count round=$($i+1) $(@('Previous','Candidate')[$index]) $ms ms"
         }
     }
+}
+} finally {
+    Remove-RescueScratch $dir
 }

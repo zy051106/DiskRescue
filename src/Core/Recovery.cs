@@ -10,6 +10,22 @@ using System.Text.RegularExpressions;
 using System.Globalization;
 
 static class Guard {
+    // Keep headroom for .partial, collisions and framework directory limits.
+    // Only generated output names are shortened. The journal retains the logical path.
+    public static string Output(string root,string parent,string name,string id){
+        string clean=Clean(name);
+        if(parent.Length+1+clean.Length<=235)return Child(parent,name);
+        return Compact(root,name,id);
+    }
+    public static string Compact(string root,string name,string id){
+        string clean=Clean(name);
+        string ext=Path.GetExtension(clean);
+        if(ext.Length>20)ext=".disabled";
+        string shortName="long-"+Blocks.Key(id).Substring(0,24)+ext;
+        if(root.Length+1+shortName.Length>243)
+            throw new PathTooLongException("Choose a shorter output root / 请使用更短的保存目录");
+        return Child(root,shortName);
+    }
     public static string Target(string path,int source) {
         string dir=Path.GetFullPath(path);
         if(!Regex.IsMatch(dir,@"^[a-zA-Z]:\\")||dir.Substring(2).Contains(":"))throw new IOException("Local volume required / 请选择本地磁盘");
@@ -116,7 +132,7 @@ sealed class RecoveryEngine {
         string path;
         if(!directories.TryGetValue(e,out path)){
             string parent=DirectoryFor(parents[e]);
-            path=Guard.Unique(Guard.Child(parent,e.Name));
+            path=Guard.Unique(Guard.Output(Folder,parent,e.Name,keys[e]));
             Guard.CheckLinks(path);Directory.CreateDirectory(path);
             directories[e]=path;
         }
@@ -134,7 +150,7 @@ sealed class RecoveryEngine {
         string line=String.Join("\t",keys[e],status,e.Size.ToString(),hash,target,e.PathInSource.Replace('\t',' '),reason.Replace('\t',' '));
         report.WriteLine(line.Replace("\r"," ").Replace("\n"," "));
     }
-    public void Run(IEnumerable<Entry> selection,string dest,string resume=null){
+    public void Run(IEnumerable<Entry> selection,string dest,string resume=null,bool integrated=false){
         var entries=selection.Where(e=>e!=fs.Root).Distinct().ToList();
         stats.Total=entries.Where(e=>!e.Directory).Sum(e=>e.Size);
         if(resume!=null)foreach(string line in LoadJournal(resume,fs.Identity)){
@@ -144,9 +160,11 @@ sealed class RecoveryEngine {
         }
         string dir=Guard.Target(dest,src.Disk);
         if(!Guard.Room(dir,1048576,Reserve))throw new NoSpace();
-        Folder=Guard.Child(dir,"Rescue-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,8));
+        Folder=integrated?dir:Guard.Child(dir,"Rescue-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,8));
         Directory.CreateDirectory(Folder);
-        using(report=new StreamWriter(new FileStream(Path.Combine(Folder,"Recovery.tsv"),FileMode.CreateNew,FileAccess.Write,FileShare.Read),new UTF8Encoding(true))){
+        var logDir=integrated?Guard.Child(Folder,SmartJob.Records):Folder;
+        Guard.CheckLinks(logDir);
+        using(report=new StreamWriter(new FileStream(Path.Combine(logDir,"Recovery.tsv"),FileMode.CreateNew,FileAccess.Write,FileShare.Read),new UTF8Encoding(true))){
             report.AutoFlush=false;
             report.WriteLine("DiskRescue-v1\t"+fs.Identity);
             report.WriteLine("ID\tStatus\tBytes\tSHA256\tTarget\tOriginal\tDetails");
@@ -174,10 +192,18 @@ sealed class RecoveryEngine {
                             Guard.Target(Path.GetDirectoryName(prev.Item1),src.Disk);Guard.CheckLinks(prev.Item1);
                             verified=File.Exists(prev.Item1)&&new FileInfo(prev.Item1).Length==e.Size&&Digest(prev.Item1,cancel)==prev.Item2;
                         }catch(Exception x)when(x is IOException||x is UnauthorizedAccessException||x is System.ComponentModel.Win32Exception||x is ArgumentException||x is NotSupportedException){}
-                        if(verified){Copies[e]=prev.Item1;stats.Skipped++;stats.Done+=e.Size;Log(e,"OK",prev.Item1,prev.Item2,"Reverified");continue;}
+                        if(verified){
+                            path=prev.Item1;
+                            if(integrated){
+                                path=Guard.Unique(Guard.Output(Folder,DirectoryFor(parents[e]),e.Name,keys[e]));
+                                CopyVerified(prev.Item1,path,prev.Item2,cancel,Reserve,verifyBuffer);
+                            }
+                            Copies[e]=path;stats.Skipped++;stats.Done+=e.Size;Log(e,"OK",path,prev.Item2,"Reverified");continue;
+                        }
                     }
                     string parent=DirectoryFor(parents[e]);
-                    path=Guard.Unique(Guard.Child(parent,e.Name));Guard.CheckLinks(parent);
+                    path=Guard.Unique(Guard.Output(Folder,parent,e.Name,keys[e]));Guard.CheckLinks(parent);
+                    Guard.CheckLinks(path);
                     if(!Guard.Room(dir,e.Size+65536,Reserve))throw new NoSpace();
                     string hash=Export(e,path+".partial");
                     string verify=Digest(path+".partial",cancel,verifyBuffer);
@@ -196,6 +222,22 @@ sealed class RecoveryEngine {
                 }
             }
         }
+    }
+    public static void CopyVerified(string input,string output,string hash,CancellationToken token,long reserve,byte[] buffer){
+        Guard.CheckLinks(input);Guard.CheckLinks(output);Guard.CheckLinks(output+".partial");
+        using(var srcFile=File.OpenRead(input)){
+            if(!Guard.Room(output,srcFile.Length+65536,reserve))throw new NoSpace();
+            using(var temp=new FileStream(output+".partial",FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                int n;
+                while((n=srcFile.Read(buffer,0,buffer.Length))>0){
+                    token.ThrowIfCancellationRequested();
+                    temp.Write(buffer,0,n);
+                }
+                temp.Flush(true);
+            }
+        }
+        if(Digest(output+".partial",token,buffer)!=hash)throw new InvalidDataException("SHA256 mismatch");
+        File.Move(output+".partial",output);
     }
     IEnumerable<Tuple<long,int>> Runs(Entry e){
         long start=-1;int bytes=0;

@@ -75,6 +75,69 @@ sealed class Usb {
     }
 }
 static class Native {
+#if TRANSFER_PREVIEW
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool GetOverlappedResult(SafeFileHandle h,IntPtr request,out int transferred,bool wait);
+    public static SafeFileHandle NewQueuedOutput(string path,long reserve,bool direct=false){
+        // Private OVERLAPPED handle, never registered with FileStream's completion port.
+        var file=CreateFileW(path,0x40000000,0,IntPtr.Zero,1,direct?0x60000000u:0x48000000u,IntPtr.Zero);
+        if(file.IsInvalid){
+            int code=Marshal.GetLastWin32Error();file.Dispose();
+            throw new IOException(new Win32Exception(code).Message,unchecked((int)0x80070000)|code);
+        }
+        if(reserve>0)SetFileInformationByHandle(file,5,ref reserve,8);
+        return file;
+    }
+    public sealed class WriteSlot:IDisposable {
+        readonly SafeFileHandle file;
+        readonly System.Threading.ManualResetEvent done=new System.Threading.ManualResetEvent(false);
+        readonly IntPtr request=Marshal.AllocHGlobal(Marshal.SizeOf(typeof(System.Threading.NativeOverlapped)));
+        GCHandle pin;
+        readonly IntPtr aligned;
+        int pending;
+        public readonly byte[] Data;
+        public WriteSlot(SafeFileHandle handle,byte[] bytes,bool direct=false){
+            file=handle;Data=bytes;
+            try{
+                if(direct){
+                    aligned=VirtualAlloc(IntPtr.Zero,(UIntPtr)(uint)bytes.Length,0x3000,4);
+                    if(aligned==IntPtr.Zero)throw new OutOfMemoryException();
+                }else pin=GCHandle.Alloc(bytes,GCHandleType.Pinned);
+            }catch{Marshal.FreeHGlobal(request);done.Dispose();throw;}
+        }
+        public void Submit(long offset,int count){
+            if(pending!=0||count<=0||count>Data.Length)throw new InvalidOperationException();
+            done.Reset();
+            var ov=new System.Threading.NativeOverlapped{OffsetLow=unchecked((int)offset),
+                OffsetHigh=(int)(offset>>32),EventHandle=done.SafeWaitHandle.DangerousGetHandle()};
+            Marshal.StructureToPtr(ov,request,false);
+            if(aligned!=IntPtr.Zero)Marshal.Copy(Data,0,aligned,count);
+            if(!WriteFile(file,aligned!=IntPtr.Zero?aligned:pin.AddrOfPinnedObject(),count,out _,request)){
+                int code=Marshal.GetLastWin32Error();
+                if(code!=997)throw new IOException(new Win32Exception(code).Message,unchecked((int)0x80070000)|code);
+            }
+            pending=count;
+        }
+        public void Drain(){
+            if(pending==0)return;
+            int expected=pending;
+            bool ok=GetOverlappedResult(file,request,out int written,true);
+            pending=0;
+            if(!ok){
+                int code=Marshal.GetLastWin32Error();
+                throw new IOException(new Win32Exception(code).Message,unchecked((int)0x80070000)|code);
+            }
+            if(written!=expected)throw new IOException("Incomplete queued write");
+        }
+        public void Dispose(){
+            try{Drain();}finally{
+                if(aligned!=IntPtr.Zero)VirtualFree(aligned,UIntPtr.Zero,0x8000);
+                else pin.Free();
+                Marshal.FreeHGlobal(request);done.Dispose();
+            }
+        }
+    }
+#endif
     [StructLayout(LayoutKind.Sequential)]
     struct HandleInfo {
         public uint Attributes,CreatedLow,CreatedHigh,AccessLow,AccessHigh,WriteLow,WriteHigh;
@@ -88,10 +151,16 @@ static class Native {
         return ReadLocked(path,length,modified,out _,false);
     }
     const uint NoBuffering=0x20000000;
-    // This handle only denies writes/deletes and reads metadata. Never issue
-    // data I/O on it: CopyFileW owns the separate buffered data handles.
-    public static SafeFileHandle ReadLocked(string path,long length,long modified,out long handleAt,bool direct){
-        var h=CreateFileW(path,0x80000000,1,IntPtr.Zero,OpenExisting,OpenReparse|(direct?NoBuffering:0),IntPtr.Zero);
+    // Direct handles require aligned native reads; never attach a FileStream.
+    public static SafeFileHandle ReadLocked(string path,long length,long modified,out long handleAt,bool direct,bool sequential=false,bool narrow=false){
+        return ReadLocked(path,length,modified,out handleAt,direct,sequential,narrow,out _);
+    }
+    public static SafeFileHandle ReadLocked(string path,long length,long modified,out long handleAt,bool direct,bool sequential,bool narrow,out bool usedNarrow){
+        usedNarrow=false;
+        uint hint=direct?NoBuffering:sequential?0x08000000u:0u;
+        // FILE_READ_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE; still deny write/delete sharing.
+        uint access=narrow&&direct?0x100081u:0x80000000u;
+        var h=CreateFileW(path,access,1,IntPtr.Zero,OpenExisting,OpenReparse|hint,IntPtr.Zero);
         if(direct&&h.IsInvalid){
             int error=Marshal.GetLastWin32Error();
             if(error==1||error==50||error==87){
@@ -104,6 +173,11 @@ static class Native {
             int code=Marshal.GetLastWin32Error();h.Dispose();
             throw new IOException(new Win32Exception(code).Message,unchecked((int)0x80070000)|code);
         }
+        var valid=ValidateRead(h,length,modified);
+        usedNarrow=narrow&&direct;
+        return valid;
+    }
+    static SafeFileHandle ValidateRead(SafeFileHandle h,long length,long modified){
         if(GetFileInformationByHandle(h,out HandleInfo i)&&
            (i.Attributes&(uint)(FileAttributes.Directory|FileAttributes.ReparsePoint))==0&&
            ((long)i.SizeHigh<<32|i.SizeLow)==length&&
@@ -119,6 +193,152 @@ static class Native {
         if(CopyFileW(source,dest,true))return;
         int code=Marshal.GetLastWin32Error();
         throw new IOException(new Win32Exception(code).Message,unchecked((int)0x80070000)|code);
+    }
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool GetFileInformationByHandleEx(SafeFileHandle h,int kind,byte[] data,uint size);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern IntPtr VirtualAlloc(IntPtr address,UIntPtr size,uint allocation,uint protect);
+    [DllImport("kernel32.dll")]
+    static extern bool VirtualFree(IntPtr address,UIntPtr size,uint type);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool ReadFile(SafeFileHandle h,IntPtr data,int count,out int got,IntPtr ov);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool WriteFile(SafeFileHandle h,IntPtr data,int count,out int sent,IntPtr ov);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool SetFileTime(SafeFileHandle h,ref long created,IntPtr access,ref long modified);
+    // Only ordinary NTFS files with one unnamed data stream. Never drop
+    // Zone.Identifier, encrypted content or special attributes for speed.
+    // One aligned allocation per concurrent reader, never shared while rented.
+    internal sealed class AlignedPool:IDisposable {
+        readonly System.Collections.Concurrent.ConcurrentBag<IntPtr> free=new System.Collections.Concurrent.ConcurrentBag<IntPtr>();
+        public IntPtr Rent(){
+            return free.TryTake(out var p)?p:VirtualAlloc(IntPtr.Zero,(UIntPtr)1048576u,0x3000,4);
+        }
+        public void Return(IntPtr p){free.Add(p);}
+        public void Dispose(){while(free.TryTake(out var p))VirtualFree(p,UIntPtr.Zero,0x8000);}
+    }
+    [ThreadStatic] static byte[] streamInfo;
+    [DllImport("kernel32.dll",SetLastError=true,EntryPoint="SetFileInformationByHandle")]
+    static extern bool RenameHandle(SafeFileHandle handle,int kind,byte[] data,uint length);
+    [ThreadStatic] static byte[] renameBuffer;
+    static readonly Encoding renameEncoding=new UnicodeEncoding(false,false,true);
+    public static bool TryPublish(SafeFileHandle output,string target){
+        // FILE_RENAME_INFO: zero flags (never replace), NULL root, UTF-16 byte count.
+        int offset=2*IntPtr.Size+4;
+        int length=offset+target.Length*2+8;
+        if(renameBuffer==null||renameBuffer.Length<length)renameBuffer=new byte[Math.Max(1024,length)];
+        var payload=renameBuffer;
+        int bytes=renameEncoding.GetBytes(target,0,target.Length,payload,offset);
+        Array.Clear(payload,offset+bytes,8);
+        BitConverter.GetBytes(bytes).CopyTo(payload,offset-4);
+        return RenameHandle(output,3,payload,(uint)length);
+    }
+#if TRANSFER_PREVIEW
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
+    static extern IntPtr GetModuleHandleW(string name);
+    [DllImport("kernel32.dll",ExactSpelling=true)]
+    static extern IntPtr GetProcAddress(IntPtr module,string name);
+    internal static bool SupportsChunk(){
+        var module=GetModuleHandleW("ntdll.dll");
+        return module!=IntPtr.Zero&&GetProcAddress(module,"NtCopyFileChunk")!=IntPtr.Zero;
+    }
+    [DllImport("ntdll.dll")]
+    static extern int NtCopyFileChunk(SafeFileHandle source,SafeFileHandle target,IntPtr signal,
+        out OpenResult result,uint count,ref long from,ref long to,IntPtr sourceKey,IntPtr targetKey,uint flags);
+    // Both handles synchronous. A sector-rounded request ends at the locked source EOF.
+    static void CopyChunk(SafeFileHandle source,SafeFileHandle target,int aligned,int size){
+        CopyRange(source,target,0,aligned,size);
+    }
+    internal static void CopyRange(SafeFileHandle source,SafeFileHandle target,long offset,int aligned,int size){
+        long from=offset,to=offset;
+        int status=NtCopyFileChunk(source,target,IntPtr.Zero,out var result,(uint)aligned,
+            ref from,ref to,IntPtr.Zero,IntPtr.Zero,0);
+        if(status!=0||result.Status!=IntPtr.Zero||result.Information.ToInt64()!=size)
+            throw new IOException("Native chunk incomplete: "+status.ToString("X8"));
+    }
+#endif
+    public sealed class ChunkStats {
+        public long CreateTicks,DataTicks,FinishTicks,CloseTicks;
+        public int RelativeCreates;
+        public int Closed;
+        // Completion order, not input order. Last bucket includes the tail of larger jobs.
+        public long[] CloseByThousand=new long[10];
+        public long[] CreateByThousand=new long[10];
+        public void Completed(long create,long close){
+            int group=Math.Min(9,(System.Threading.Interlocked.Increment(ref Closed)-1)/1000);
+            System.Threading.Interlocked.Add(ref CloseTicks,close);
+            System.Threading.Interlocked.Add(ref CloseByThousand[group],close);
+            System.Threading.Interlocked.Add(ref CreateByThousand[group],create);
+        }
+    }
+    public static bool TrySingleOpen(SafeFileHandle input,string dest,int size,AlignedPool pool=null,Action<SafeFileHandle> validated=null,bool chunk=false,IDisposable targetPins=null,ChunkStats timing=null){
+        if(size<0||size>=1048576||!GetFileInformationByHandle(input,out HandleInfo info)||
+           info.SizeHigh!=0||info.SizeLow!=size||
+           (info.Attributes&~(uint)(FileAttributes.Archive|FileAttributes.Normal))!=0)return false;
+        if(!OnlyData(input,size))return false;
+        int aligned=(size+4095)&~4095;
+#if !TRANSFER_PREVIEW
+        chunk=false;
+#endif
+        var data=chunk?IntPtr.Zero:pool==null?VirtualAlloc(IntPtr.Zero,(UIntPtr)(uint)Math.Max(aligned,4096),0x3000,4):pool.Rent();
+        if(!chunk&&data==IntPtr.Zero)return false;
+        try{
+            if(size!=0&&!chunk){
+                if(!ReadFile(input,data,aligned,out int got,IntPtr.Zero)){
+                    int error=Marshal.GetLastWin32Error();
+                    if(error==87||error==50||error==1)return false;
+                    throw new IOException(new Win32Exception(error).Message);
+                }
+                if(got!=size)throw new EndOfStreamException();
+            }
+            long start=timing==null?0:System.Diagnostics.Stopwatch.GetTimestamp(),closing=0,createTicks=0;
+            SafeFileHandle relative=null;
+#if TRANSFER_PREVIEW
+            if(chunk&&targetPins!=null&&validated==null)
+                relative=RelativeHandle(targetPins,Path.GetFileName(dest),true,true,true,size);
+#endif
+            using(var output=relative??CreateFileW(dest,validated==null?0x40000000u:0x40010000u,0,IntPtr.Zero,1,0x80,IntPtr.Zero)){
+                if(output.IsInvalid){
+                    int code=Marshal.GetLastWin32Error();
+                    if(validated!=null&&code==5)return false;
+                    throw new IOException(new Win32Exception(code).Message,unchecked((int)0x80070000)|code);
+                }
+                long opened=timing==null?0:System.Diagnostics.Stopwatch.GetTimestamp();
+#if TRANSFER_PREVIEW
+                if(size!=0&&chunk)CopyChunk(input,output,aligned,size);
+#endif
+                if(size!=0&&!chunk&&(!WriteFile(output,data,size,out int sent,IntPtr.Zero)||sent!=size))
+                    throw new IOException("Incomplete native write");
+                long written=timing==null?0:System.Diagnostics.Stopwatch.GetTimestamp();
+                long created=((long)info.CreatedHigh<<32)|info.CreatedLow;
+                long modified=((long)info.WriteHigh<<32)|info.WriteLow;
+                if(!SetFileTime(output,ref created,IntPtr.Zero,ref modified)||
+                   !GetFileInformationByHandle(output,out HandleInfo check)||check.SizeHigh!=0||check.SizeLow!=size)
+                    throw new IOException("Native copy validation failed");
+                if(validated!=null)validated(output);
+                if(timing!=null){
+                    createTicks=opened-start;
+                    System.Threading.Interlocked.Add(ref timing.CreateTicks,createTicks);
+                    System.Threading.Interlocked.Add(ref timing.DataTicks,written-opened);
+                    if(relative!=null)System.Threading.Interlocked.Increment(ref timing.RelativeCreates);
+                    closing=System.Diagnostics.Stopwatch.GetTimestamp();
+                    System.Threading.Interlocked.Add(ref timing.FinishTicks,closing-written);
+                }
+            }
+            if(timing!=null)timing.Completed(createTicks,System.Diagnostics.Stopwatch.GetTimestamp()-closing);
+            return true;
+        }finally{
+            if(data!=IntPtr.Zero){
+                if(pool==null)VirtualFree(data,UIntPtr.Zero,0x8000);
+                else pool.Return(data);
+            }
+        }
+    }
+    static bool OnlyData(SafeFileHandle input,long size){
+        var streams=streamInfo??(streamInfo=new byte[128]);
+        return GetFileInformationByHandleEx(input,7,streams,(uint)streams.Length)&&
+            BitConverter.ToInt32(streams,0)==0&&BitConverter.ToInt32(streams,4)==14&&
+            BitConverter.ToInt64(streams,8)==size&&Encoding.Unicode.GetString(streams,24,14)=="::$DATA";
     }
     // Pin existing directories from root to leaf without following links.
     // If any lock is unavailable retain the original per-file checks.
@@ -145,6 +365,70 @@ static class Native {
     sealed class DirectoryPins:List<SafeFileHandle>,IDisposable {
         public void Dispose(){foreach(var h in this)h.Dispose();}
     }
+#if TRANSFER_PREVIEW
+    [StructLayout(LayoutKind.Sequential)]
+    struct LeafName {public ushort Length,Capacity;public IntPtr Buffer;}
+    [StructLayout(LayoutKind.Sequential)]
+    struct OpenAttributes {
+        public int Length;
+        public IntPtr Parent,Name;
+        public int Flags;
+        public IntPtr Descriptor,Quality;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct OpenResult {public IntPtr Status,Information;}
+    [DllImport("ntdll.dll")]
+    static extern int NtOpenFile(out SafeFileHandle file,uint access,ref OpenAttributes attributes,
+        out OpenResult result,uint share,uint options);
+    [StructLayout(LayoutKind.Sequential)]
+    struct ExtendedCreate {public long Flags;public IntPtr Ea;public uint EaSize;public IntPtr Keys;}
+    [DllImport("ntdll.dll")]
+    static extern int NtCreateFile(out SafeFileHandle file,uint access,ref OpenAttributes attributes,
+        out OpenResult result,IntPtr allocation,uint fileAttributes,uint share,uint disposition,uint options,
+        ref ExtendedCreate extra,uint extraSize);
+    public static SafeFileHandle RelativeRead(IDisposable owner,string leaf,long size,long modified,out long at,bool copyIntent=false,bool buffered=false){
+        var h=RelativeHandle(owner,leaf,copyIntent,buffered,false);
+        at=System.Diagnostics.Stopwatch.GetTimestamp();
+        return h==null?null:ValidateRead(h,size,modified);
+    }
+    internal static SafeFileHandle RelativeOutput(IDisposable owner,string leaf,long allocation){
+        return RelativeHandle(owner,leaf,true,true,true,allocation);
+    }
+    [DllImport("ntdll.dll",EntryPoint="NtCreateFile")]
+    static extern int CreateSized(out SafeFileHandle file,uint access,ref OpenAttributes attributes,
+        out OpenResult result,ref long allocation,uint fileAttributes,uint share,uint disposition,uint options,
+        ref ExtendedCreate extra,uint extraSize);
+    static SafeFileHandle RelativeHandle(IDisposable owner,string leaf,bool copyIntent,bool buffered,bool create,long size=0){
+        if(!(owner is DirectoryPins pins)||pins.Count==0||String.IsNullOrEmpty(leaf)||leaf.Length>255||
+           leaf=="."||leaf==".."||leaf.IndexOfAny(new[]{'\\','/',':','\0'})>=0)return null;
+        var parent=pins[pins.Count-1];
+        bool held=false;
+        IntPtr name=IntPtr.Zero,chars=IntPtr.Zero;
+        try{
+            parent.DangerousAddRef(ref held);
+            chars=Marshal.StringToHGlobalUni(leaf);
+            name=Marshal.AllocHGlobal(Marshal.SizeOf(typeof(LeafName)));
+            Marshal.StructureToPtr(new LeafName{Length=(ushort)(leaf.Length*2),Capacity=(ushort)(leaf.Length*2+2),Buffer=chars},name,false);
+            var args=new OpenAttributes{Length=Marshal.SizeOf(typeof(OpenAttributes)),Parent=parent.DangerousGetHandle(),Name=name};
+            // FILE_GENERIC_READ, FILE_SHARE_READ, synchronous non-directory,
+            // no intermediate buffering, open the reparse point itself.
+            SafeFileHandle h;
+            // FILE_GENERIC_WRITE plus FILE_READ_ATTRIBUTES for post-copy validation.
+            // Exclusive FILE_CREATE, never replace.
+            var extra=new ExtendedCreate{Flags=create?2:1};
+            int status=create?
+                CreateSized(out h,0x120196,ref args,out _,ref size,0x80,0,2,0x10200060,ref extra,(uint)Marshal.SizeOf(typeof(ExtendedCreate))):
+                copyIntent?
+                NtCreateFile(out h,0x120089,ref args,out _,IntPtr.Zero,0,1,1,buffered?0x10200060u:0x10200068u,ref extra,(uint)Marshal.SizeOf(typeof(ExtendedCreate))):
+                NtOpenFile(out h,0x120089,ref args,out _,1,0x200068);
+            if(status!=0||h.IsInvalid){h.Dispose();return null;}
+            return h;
+        }finally{
+            Marshal.FreeHGlobal(name);Marshal.FreeHGlobal(chars);
+            if(held)parent.DangerousRelease();
+        }
+    }
+#endif
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
     static extern SafeFileHandle CreateFileW(string name,uint access,uint share,IntPtr sa,uint disposition,uint flags,IntPtr template);
     [DllImport("kernel32.dll",SetLastError=true)]

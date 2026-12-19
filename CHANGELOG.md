@@ -1,5 +1,67 @@
 # Changelog
 
+## 1.3.16-beta — Simple and Advanced recovery output
+
+- Simple Mode groups recovered files by their original folder structure. Reports and resume data are kept under `_DiskRescue`.
+- Advanced Mode retains separate categories for originals, repairs, partial results, review and reports.
+- Keep the Windows desktop release separate from the optional Rust 1.4.0-alpha transfer experiments. No performance advantage over Robocopy is guaranteed.
+
+## 1.3.15-beta — Long recovery paths
+
+- Shorten generated output paths before Windows directory or partial-file limits. Preserve original logical paths in recovery journals and Smart reports.
+- Add a read-only USB retry command for ERROR rows on the matching volume. Verify the copy before publication.
+
+## 1.3.14-beta — Adaptive source concurrency
+
+- Tune eligible small-only source opens independently of USB writes. Keep the previous mixed policy.
+- Report time to the first 64 successful prepared opens, concurrency changes and per-size phase times.
+- Cover concurrency floors, caps and mixed-mode isolation.
+
+## 1.3.13-beta — Adaptive single-handle reads
+
+- Reuse the locked source handle for eligible warm small-file transfers. Pool aligned buffers per job and release them after dispatch.
+- Keep Windows copy for unsupported streams and special attributes. Keep mixed workloads on the previous default after regressions in repeat runs.
+- Test stream preservation, exact pooled reads, verified-mode isolation and guard reuse.
+
+## 1.3.12-beta — USB batch publication
+
+- Validate eligible small-file transfers by directory enumeration and publish with a no-replace folder rename. Preserve source guard checks and destination volume checks.
+- Count staged completions for adaptive writer scheduling. Cover locked files and existing directory collisions in simulation.
+- Add -RepeatSource for repeated access with independent worker processes and fresh destinations.
+
+## 1.3.11-beta — Bounded source concurrency
+
+- Prepare eligible small-file runs inside directory trees while keeping each source path pinned separately.
+- Reduce simultaneous opens, sample prepared writer performance every 350 ms, and measure the 95th percentile of successful prepared opens.
+- Add grouped hash and manual concurrency limit tests, plus a local-only benchmark sweep option.
+
+## 1.3.10-beta — USB source preparation
+
+- Overlap bounded source opens with USB writes, retaining share guards and per-file checks.
+- Track prepared opens, fallback and writer wait. Exercise exclusive locks, retry, cancellation and handle cleanup.
+
+## 1.3.9-beta — USB Turbo Engine
+
+- Schedule eligible removable Fast Copy transfers by file size and adapt concurrency to throughput and latency.
+- Use unbuffered guard opens for small NTFS system-drive sources, retaining the same share restrictions and metadata checks.
+- Add preview-only scheduler simulation, buffered guard controls and phase tests. No physical USB speed claim.
+
+## 1.3.8-beta — Folder planning and publication
+
+- Bound destination enumeration, reuse ancestor guards for flat merges and keep no-overwrite moves.
+- Count validated entries and directory commits; handle competing directory creation at publication.
+- Add existing-directory benchmarks and collision, retry and batch-count tests.
+
+## 1.3.7-beta — Source guard scheduling
+
+- Prepare optional Robocopy source locks with bounded dedicated workers and report slow opens and peak delay.
+- Tune eligible flat small-file folder copies and add old/new guarded comparisons. See docs/performance.md for measured limitations.
+
+## 1.3.6-beta — Optional guarded Robocopy
+
+- Added an opt-in Windows copy backend for eligible flat folder transfers and separate timing for source locks and native copying.
+- Increased default parallelism for large small-file folder batches. See docs/performance.md for tradeoffs.
+
 ## 1.3.5-beta — First-open diagnostics and small-file transfer
 
 - Split native source-open wait from metadata checks and report slow opens and peak latency.
