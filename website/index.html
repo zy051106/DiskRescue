@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>DiskRescue | Offline recovery and file transfer for Windows</title>
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="site.css">
+<script defer src="site.js"></script>
+</head>
+<body id="top">
+<header>
+<nav aria-label="Main">
+<a class="brand" href="#top"><img src="mark.svg" width="42" height="42" alt="">DiskRescue</a>
+<a href="#guide">Features</a><a href="#download">Download</a><a href="#faq">FAQ</a>
+<a class="language" href="zh.html" lang="zh-CN"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg>简体中文</a>
+</nav>
+</header>
+<main>
+<section class="hero">
+<div class="intro">
+<h1>Recover files.<br>Keep originals.</h1>
+<p>Copy files between healthy drives or rescue what you can from an unreadable exFAT drive. DiskRescue works offline on Windows.</p>
+<a class="button" href="#download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-6-6 6 6 6-6M3 16v5h18v-5"/></svg>Download for Windows</a>
+<small>Free portable ZIP · Windows x64 · Private beta</small>
+</div>
+<div class="art"><img src="drive.png" width="1280" height="1280" alt="A photo and document emerging from a disk into a folder"></div>
+</section>
+<section id="guide">
+<div class="choice">
+<h2>Which tool do I need?</h2>
+<p>Choose the situation that matches your drive.</p>
+<div class="options" hidden>
+<button aria-pressed="true" data-view="copy">My drive opens</button>
+<button aria-pressed="false" data-view="rescue">Windows asks to format</button>
+</div>
+</div>
+<article id="copy">
+<div><h3>File Transfer</h3>
+<p>Choose <b>Start Transfer</b>, add your files and browse to a destination folder. If names match, DiskRescue keeps both copies.</p>
+<p>For important files, tick <b>Verified Copy</b> to compare contents using SHA-256. It takes longer than checking size alone.</p></div>
+<a href="transfer.png"><img src="transfer.png" width="1040" height="732" alt="Enlarge the File Transfer screenshot"></a>
+</article>
+<article id="rescue">
+<div><h3>Data Recovery</h3>
+<p><b>Cancel the format prompt.</b> Choose Start Recovery for an exFAT drive or disk image. Preview files before saving to another physical disk.</p>
+<p>If the drive keeps disconnecting, stop reading it. For irreplaceable data, consider professional recovery.</p></div>
+<a href="home.png"><img src="home.png" width="1040" height="732" alt="Enlarge the home screen showing Start Recovery"></a>
+</article>
+</section>
+<section id="download">
+<div><h2>Windows download</h2>
+<p>v1.4.0-beta · x64 · 6.79 MiB</p>
+<p>This unsigned build is in private testing. Only GitHub accounts with draft access can download it. No access? There is no public download yet.</p>
+<a class="button" rel="noreferrer" href="https://github.com/zy051106/DiskRescue/releases/tag/untagged-0fec9528303efe5af8cc">Open private release ↗</a>
+</div>
+<div><h3>Check your ZIP</h3>
+<p>Download <b>DiskRescue-v1.4.0-beta-win-x64.zip</b> and compare its SHA-256 with the value below. The check runs in your browser without uploading the file.</p>
+<code>c6d8a11fffde7cddb37899e455a2a721832749ebf3fdb103051977770f18f192</code>
+<div id="check" hidden><button id="pick">Choose ZIP to verify</button>
+<input type="file" hidden accept=".zip" id="zip">
+<p id="result" role="status"></p></div>
+<p>Only extract a matching ZIP. Keep the Tools folder beside DiskRescue.exe and start as a standard user.</p></div>
+</section>
+<section id="faq"><div><h2>Before you start</h2>
+<a href="home.png"><img src="home.png" alt="Enlarge the home screen with both practice entry points" width="1040" height="732"></a></div>
+<div>
+<details open><summary>Can I practice first?</summary><p>Yes. Both workspaces offer a tutorial with simulated files. Choose Tutorial to replay it. Practice never starts a real copy or recovery.</p>
+<div data-ui hidden>
+<strong>Practice · Unreadable USB</strong>
+<p>Windows asks to format the drive. What would you do to save your photos?</p>
+<button id="safe">Cancel</button>
+<button id="unsafe">Format disk</button>
+<p role="status"></p></div></details>
+<details><summary>Will it fix a RAW drive?</summary><p>DiskRescue tries to read exFAT data and save copies elsewhere. It does not repair partitions in place. Overwritten data may be lost.</p></details>
+<details><summary>Where should I save files?</summary><p>Choose a different healthy physical disk. For Smart Recovery, allow space for the copies and repairs plus 10 GiB of free space.</p></details>
+<details><summary>What if Windows warns me?</summary><p>The beta is unsigned. A matching hash checks the file against this build, not the identity of the publisher. Do not disable Windows protections. If unsure, stop.</p></details>
+</div></section>
+</main>
+<footer><a class="brand" href="#top"><img src="mark.svg" width="42" height="42" alt="">DiskRescue</a><span>by zy051106 · Apache 2.0</span><a href="https://github.com/zy051106/DiskRescue">Private GitHub ↗</a></footer>
+</body>
+</html>
